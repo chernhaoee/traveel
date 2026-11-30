@@ -130,6 +130,15 @@ h3{margin:0;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:u
 .day span{display:block;font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .day[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .dayhead{display:flex;flex-direction:column;gap:6px}
+.wnbar{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;margin:0 0 10px;padding:0 14px;border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);border-radius:12px;background:color-mix(in srgb,var(--accent) 10%,var(--surface));color:var(--ink,inherit);font:inherit;font-size:15px;text-align:left;cursor:pointer}
+.wnbar .wnsee{margin-left:auto;font-weight:700;color:var(--accent)}
+.wndot{display:block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin:2px auto 0}
+.wntag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.02em;padding:1px 7px;border-radius:999px;margin-right:6px;vertical-align:2px;background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
+.wntag.add{background:color-mix(in srgb,#2e9d5b 18%,transparent);color:#2e9d5b}
+.wntag.del{background:color-mix(in srgb,#888 18%,transparent);color:var(--muted)}
+.wnlist{list-style:none;margin:4px 0 10px;padding:0}
+.wnrow{display:flex;align-items:baseline;gap:4px;width:100%;padding:9px 4px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.wnrow.del .wnl{text-decoration:line-through;color:var(--muted)}
 .sbtn{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin:0 0 10px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--muted);font:inherit;font-size:15px;text-align:left;cursor:pointer}
 .sres{display:flex;flex-direction:column;gap:6px;margin-top:10px}
 .sres button{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:baseline;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--fg);font:inherit;cursor:pointer;min-height:44px}
@@ -396,6 +405,54 @@ function searchSheet(){
       out.onclick=e=>{ const b=e.target.closest("[data-go]"); if(!b) return; const r=res[+b.dataset.go]; closeSheet(); goToStop(r.d.id,r.i); }; };
     inp.addEventListener("input",run); run(); });
 }
+// ---- What's changed since you last looked. Each phone keeps a snapshot of what it last saw and compares. ----
+const WN={cache:null,refs:null};
+const wnKey=()=>"seen1:"+(S.myId||"anon");
+const hsh=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return (h>>>0).toString(36)};
+const WN_ITEM=["time","title","note","map","star","for","photoSpot"];
+function wnSnap(){ const m={};
+  for(const d of S.days.filter(canSeeDay)){
+    m["D:"+d.id]={h:hsh(stable({t:d.title||"",c:d.city||"",h:d.hotel||"",n:d.notes||[],tr:d.transport||[],dt:d.date||""})),l:fmtDate(d.date)+(d.title?": "+d.title:""),d:d.id};
+    (d.items||[]).forEach((it,i)=>{ const o={}; WN_ITEM.forEach(f=>{ const v=it[f]; if(v!==undefined&&v!==null&&v!==""&&!(Array.isArray(v)&&!v.length)&&v!==false) o[f]=v; });
+      m["I:"+d.id+":"+(it.id||"#"+i)]={h:hsh(stable(o)),l:(it.time?it.time+" · ":"")+plain(it.title||"Untitled"),d:d.id,i:it.id||null}; }); }
+  for(const n of S.notes) m["N:"+n.id]={h:hsh(stable({t:n.title||"",l:n.lines||[]})),l:n.title||"Notes"};
+  for(const t of S.tasks) m["T:"+t.id]={h:hsh(stable({t:t.text||"",d:t.detail||"",x:!!t.done,u:t.due||""})),l:t.text||""};
+  for(const x of (S.shopping||[])) m["S:"+x.id]={h:hsh(stable({t:x.text||"",w:x.where||"",p:x.price??null,n:x.note||"",x:!!x.done})),l:x.text||""};
+  return m; }
+function wnLoad(){ try{ return JSON.parse(ls.get(wnKey(),"null")); }catch(e){ return null; } }
+function wnSave(m){ ls.set(wnKey(),JSON.stringify(m)); WN.cache=null; }
+const wnReady=()=>S.ready&&S.myId&&S.days.length;
+// first time on this phone: remember what's there now, show nothing
+function wnEnsureBase(){ if(wnReady()&&!wnLoad()) wnSave(wnSnap()); }
+function wnUnseen(){ if(!wnReady()) return [];
+  const refs=[S.days,S.notes,S.tasks,S.shopping,S.myId].join?[S.days,S.notes,S.tasks,S.shopping,S.myId]:null;
+  if(WN.cache&&WN.refs&&WN.refs.every((r,i)=>r===refs[i])) return WN.cache;
+  const base=wnLoad(); if(!base) return [];
+  const cur=wnSnap(), out=[];
+  for(const [k,v] of Object.entries(cur)){ const b=base[k]; if(!b) out.push({k,kind:"add",...v}); else if(b.h!==v.h) out.push({k,kind:"chg",...v}); }
+  for(const [k,b] of Object.entries(base)) if(!cur[k]){ const dayGone=k.startsWith("I:")&&!cur["D:"+b.d]&&base["D:"+b.d]; if(!dayGone||k.startsWith("D:")) out.push({k,kind:"del",...b}); }
+  WN.cache=out; WN.refs=refs; return out; }
+// after your own edit: take it into the snapshot, but keep other people's changes you haven't looked at yet
+function wnAbsorb(prev){ const base=wnLoad(); if(!base) return; const nb=wnSnap();
+  for(const c of prev){ if(c.kind==="add") delete nb[c.k]; else nb[c.k]=base[c.k]; } wnSave(nb); render(); }
+const wnSeenAll=()=>{ wnSave(wnSnap()); render(); };
+function whatsNewSheet(){
+  const L=wnUnseen(); if(!L.length){ toast("You're up to date"); return; }
+  const order=new Map(S.days.map((d,i)=>[d.id,i])); const byDay=new Map(); const other={N:[],T:[],S:[]};
+  for(const c of L){ const t=c.k[0]; if(t==="D"||t==="I"){ if(!byDay.has(c.d)) byDay.set(c.d,[]); byDay.get(c.d).push(c); } else other[t].push(c); }
+  const tag={add:"New",chg:"Updated",del:"Removed"};
+  const row=(c,attrs)=>`<li><button type="button" class="wnrow ${c.kind}" ${attrs}><span class="wntag ${c.kind}">${tag[c.kind]}</span><span class="wnl">${esc(c.k[0]==="D"?(c.kind==="chg"?"Day details (notes / getting around / hotel)":"Whole day"):c.l)}</span></button></li>`;
+  const dayHtml=[...byDay.entries()].sort((a,b)=>(order.get(a[0])??1e9)-(order.get(b[0])??1e9)).map(([did,cs])=>{ const d=S.days.find(x=>x.id===did); const head=d?fmtDate(d.date,{weekday:"short",day:"numeric",month:"short"})+(d.title?" · "+d.title:""):(cs[0].l||"Removed day");
+    return `<div class="lab">${esc(head)}</div><ul class="wnlist">${cs.map(c=>row(c,`data-wnday="${esc(did)}" data-wnitem="${esc(c.k[0]==="I"&&c.kind!=="del"?(c.i||c.k.split(":").pop()):"")}"`)).join("")}</ul>`; }).join("");
+  const grp=(t,title,tab)=>other[t].length?`<div class="lab">${title}</div><ul class="wnlist">${other[t].map(c=>row(c,`data-wntab="${tab}"`)).join("")}</ul>`:"";
+  openSheet(`What's changed · ${L.length}`,`<div class="small muted" style="margin-bottom:6px">Since you last marked things as seen on this phone. Tap one to jump to it.</div>
+    ${dayHtml}${grp("N","Notes","notes")}${grp("T","To-dos","todo")}${grp("S","Shopping","shop")}
+    <button class="btn primary" id="wnDone" style="width:100%;margin-top:12px">Mark all as seen</button>`,p=>{
+    $("#wnDone",p).onclick=()=>{ wnSeenAll(); closeSheet(); toast("All caught up"); };
+    p.querySelectorAll("[data-wnday]").forEach(b=>b.onclick=()=>{ const did=b.dataset.wnday, iid=b.dataset.wnitem; const d=S.days.find(x=>x.id===did); if(!d){ toast("That day was removed"); return; }
+      closeSheet(); let i=-1; if(iid){ i=(d.items||[]).findIndex((it,j)=>(it.id||"#"+j)===iid); } if(i>=0&&S.planMine!==false){ const me=myPerson(); const it=d.items[i]; if(me&&Array.isArray(it.for)&&it.for.length&&!it.for.includes(me.id)) S.planMine=false; } goToStop(did,i); });
+    p.querySelectorAll("[data-wntab]").forEach(b=>b.onclick=()=>{ const t=b.dataset.wntab; closeSheet(); if(t==="shop"){ S.tab="todo"; S.todoView="shop"; } else S.tab=t; ls.set("tab",S.tab); render(); window.scrollTo({top:0}); });
+  }); }
 function goToStop(dayId,i){
   const a=document.activeElement; if(a&&a.blur) a.blur(); // close the phone keyboard first, or its resize cancels the scroll
   S.tab="plan"; ls.set("tab","plan"); S.dayId=dayId; render();
@@ -515,7 +572,8 @@ const uid = () => Math.random().toString(36).slice(2,10);
 function toast(msg){const r=$("#toastRoot");r.innerHTML=`<div class="toast" role="status">${esc(msg)}</div>`;clearTimeout(toast.t);toast.t=setTimeout(()=>r.innerHTML="",2400)}
 async function write(fn,okMsg,log){
   if(!S.db){toast("Sign in to save changes");return false}
-  try{await fn(); if(okMsg) toast(okMsg);
+  const wnPrev=wnUnseen();
+  try{await fn(); if(okMsg) toast(okMsg); setTimeout(()=>wnAbsorb(wnPrev),1200);
     if(log){ try{ const me=myPerson(); S.db.collection("audit").add({at:Date.now(),uid:S.myId||null,who:me?me.name:mname(S.member),a:String(log[0]||""),t:String(log[1]||"").slice(0,200)}).catch(()=>{}); }catch(e){} }
     return true}
   catch(e){
@@ -1047,22 +1105,23 @@ function wxForDay(d){ const city=wxCityOf(d); if(!city) return null; const w=wxL
   return null; }
 const OUTDOOR=/bike|e-bike|park|falls|hike|beach|viewpoint|pagoda|fushimi|inari|arashiyama|bamboo|river|oishi|chureito|todoroki|valley|garden|cruise|ropeway|lake|shore|crossing|countdown|torii|walk/i;
 function viewPlan(){
+  wnEnsureBase(); const WNL=wnUnseen(); const wnDays=new Set(WNL.filter(c=>c.d).map(c=>c.d)); const wnItems=new Map(WNL.filter(c=>c.k[0]==="I").map(c=>[c.k,c.kind]));
   const V=S.days.filter(canSeeDay);
   if(!V.length) return S.ready?`<div class="empty">${S.days.length?"No days shared with you yet.":"The trip hasn't been loaded yet. Once the Owner loads the trip data, the plan shows up here."}</div>${W()&&!S.days.length?`<button class="btn plain" data-act="addDay">+ Add the first day</button>`:""}`:`<div class="empty">Loading the plan…</div>`;
   if(!V.find(d=>d.id===S.dayId)){ const t=todayJST(); S.dayId=(V.find(d=>d.date===t)||V[0]).id; }
   const d=V.find(x=>x.id===S.dayId), idx=S.days.indexOf(d);
-  const strip=V.map(x=>`<button class="day" data-day="${esc(x.id)}" aria-pressed="${x.id===S.dayId}"><span>${esc(fmtDate(x.date,{weekday:"short",timeZone:"UTC"}))}</span><b class="num">${esc(fmtDate(x.date,{day:"numeric",timeZone:"UTC"}))}</b><span>${esc(fmtDate(x.date,{month:"short",timeZone:"UTC"}))}</span>${(x.visibleTo||[]).length?`<span aria-label="restricted">🔒</span>`:""}${(()=>{ const w=wxForDay(x); wxFetch(wxCityOf(x)); return w?`<i class="wxmini${w.typical?" typ":""}" title="${esc(w.typical?"Typical for this date":w.label)}">${w.typical?"":w.icon}${Math.round(w.hi)}°</i>`:""; })()}</button>`).join("");
+  const strip=V.map(x=>`<button class="day" data-day="${esc(x.id)}" aria-pressed="${x.id===S.dayId}"><span>${esc(fmtDate(x.date,{weekday:"short",timeZone:"UTC"}))}</span><b class="num">${esc(fmtDate(x.date,{day:"numeric",timeZone:"UTC"}))}</b><span>${esc(fmtDate(x.date,{month:"short",timeZone:"UTC"}))}</span>${(x.visibleTo||[]).length?`<span aria-label="restricted">🔒</span>`:""}${wnDays.has(x.id)?`<i class="wndot" aria-label="changed"></i>`:""}${(()=>{ const w=wxForDay(x); wxFetch(wxCityOf(x)); return w?`<i class="wxmini${w.typical?" typ":""}" title="${esc(w.typical?"Typical for this date":w.label)}">${w.typical?"":w.icon}${Math.round(w.hi)}°</i>`:""; })()}</button>`).join("");
   const vis=(d.visibleTo||[]);
   const items=(d.items||[]); const me=myPerson();
   const forOf=it=>Array.isArray(it.for)?it.for.filter(Boolean):[];
   const tagged=items.some(it=>forOf(it).length); const mineOnly=!!me&&tagged&&S.planMine!==false;
   const shown=items.map((it,i)=>[it,i]).filter(([it])=>!mineOnly||!forOf(it).length||forOf(it).includes(me.id));
   const hiddenN=items.length-shown.length;
-  const tl=shown.length?shown.map(([it,i],si)=>{ const f=forOf(it), notMine=!!me&&f.length&&!f.includes(me.id); return `
+  const tl=shown.length?shown.map(([it,i],si)=>{ const f=forOf(it), notMine=!!me&&f.length&&!f.includes(me.id); const wnk=wnItems.get("I:"+d.id+":"+(it.id||"#"+i)); return `
     <div id="it-${i}" class="it${W()?" edit":""}${notMine?" other":""}" ${W()?`role="button" tabindex="0" data-item="${i}"`:""}>
       <div class="t">${esc(it.time||"")}</div>
       <div class="b">
-        <div class="ti">${(()=>{ const q=(it.map||"").trim(); const h=q?wpGet(q):null; if(q&&h===undefined) setTimeout(()=>wpLookup(q),0);
+        <div class="ti">${wnk?`<span class="wntag ${wnk}">${wnk==="add"?"New":"Updated"}</span>`:""}${(()=>{ const q=(it.map||"").trim(); const h=q?wpGet(q):null; if(q&&h===undefined) setTimeout(()=>wpLookup(q),0);
           return h&&!h.none?`<span class="wpname" role="button" tabindex="0" data-wp="${esc(q)}" data-wpname="${esc(it.title||"")}">${esc(it.title||"Untitled")}<span class="wpic" aria-hidden="true">🖼</span></span>`:esc(it.title||"Untitled"); })()}${W()?`<span class="edhint" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></span>`:""}</div>
         ${it.note?`<div class="no">${rich(it.note)}</div>`:""}
         ${it.shotThumb?`<button type="button" class="shot" data-shot="${esc(shotIds(it).join(","))}" data-ptitle="${esc((it.title||"")+" · example shot")}" aria-label="Example shot for ${esc(it.title||"")}"><img src="${esc(it.shotThumb)}" alt=""><span>Get this shot${shotIds(it).length>1?` · ${shotIds(it).length} photos`:""}</span></button>`:""}
@@ -1075,6 +1134,7 @@ function viewPlan(){
   const tr=transportFor(d); const ad=addressFor(d.hotel); const tix=S.wallet.filter(w=>w.day===d.date);
   const mvp=S.awards&&S.awards.revealedAt?mvpCard(S.awards,{owner:S.isOwner}):(S.isOwner&&todayJST()>=TRIP_END?`<div class="mvp"><h3>🏆 TRIP'S OVER</h3><div class="sub">Time to hand out the awards: Top Spender, The AFK and more.</div><div class="row" style="margin-top:12px"><button class="btn primary small" data-act="mvpPreview">See the MVPs</button></div></div>`:"");
   return `${mvp}
+  ${WNL.length?`<button class="wnbar" data-act="whatsNew"><span aria-hidden="true">🔔</span><span><b>${WNL.length} change${WNL.length>1?"s":""}</b> since you last looked</span><span class="wnsee">See</span></button>`:""}
   <button class="sbtn" data-act="search"><span aria-hidden="true">🔎</span> Search stops, places, notes…</button>
   <div class="days" role="group" aria-label="Days">${strip}</div>
   <div class="dayhead${(()=>{ const w=wxForDay(d); return w&&!w.typical?" wx-"+w.kind:""; })()}">
@@ -2014,6 +2074,7 @@ document.addEventListener("click",async ev=>{
     case "addNote": noteSheet(null); break;
     case "addPerson": personSheet(null); break;
     case "search": searchSheet(); break;
+    case "whatsNew": whatsNewSheet(); break;
     case "dayMap": { const d=S.days.find(x=>x.id===S.dayId); if(d) dayMapSheet(d); break; }
     case "dayRoute": { const d=S.days.find(x=>x.id===S.dayId); if(d) routeSheet(fmtDate(d.date)+" route",dayRoute(d),"Stops with a Google Maps search, in the order of the plan. Stops without one are skipped."+(W()?" Add or fix one by tapping the stop.":"")); break; }
     case "tripRoute": { let f=$("#rFrom").value, t=$("#rTo").value; if(f>t) [f,t]=[t,f]; const pts=tripRoute(f,t);
