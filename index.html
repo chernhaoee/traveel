@@ -422,8 +422,12 @@ function wnSnap(){ const m={};
 function wnLoad(){ try{ return JSON.parse(ls.get(wnKey(),"null")); }catch(e){ return null; } }
 function wnSave(m){ ls.set(wnKey(),JSON.stringify(m)); WN.cache=null; }
 const wnReady=()=>S.ready&&S.myId&&S.days.length;
-// first time on this phone: remember what's there now, show nothing
-function wnEnsureBase(){ if(wnReady()&&!wnLoad()) wnSave(wnSnap()); }
+// first time on this phone: start from the trip's shared starting point (meta/seenBase) if the Owner set one, else from what's there now
+function wnEnsureBase(){ if(!wnReady()||wnLoad()) return;
+  const sb=S.seenBase&&S.seenBase.m;
+  if(sb&&typeof sb==="object"){ const hidden=new Set(S.days.filter(d=>!canSeeDay(d)).map(d=>d.id)); const m={};
+    for(const [k,v] of Object.entries(sb)) if(v&&v.h&&!(v.d&&hidden.has(v.d))) m[k]=v;
+    wnSave(m); } else wnSave(wnSnap()); }
 function wnUnseen(){ if(!wnReady()) return [];
   const refs=[S.days,S.notes,S.tasks,S.shopping,S.myId].join?[S.days,S.notes,S.tasks,S.shopping,S.myId]:null;
   if(WN.cache&&WN.refs&&WN.refs.every((r,i)=>r===refs[i])) return WN.cache;
@@ -2139,7 +2143,7 @@ document.addEventListener("input",ev=>{ if(ev.target.id==="cvY"){ S.cv=ev.target
       const xq=(k,cons)=>unsubs.push(onSnapshot(query(collection(fs,"expenses"),...cons),sn=>{ xp[k]=sn.docs.map(d=>({id:d.id,...d.data()})); xm(); },e=>console.warn("expenses",k,e)));
       xq("by",[where("by","==",S.myId)]); const pid=(S.member||{}).personId;
       if(pid){ xq("split",[where("split","array-contains",pid)]); xq("paid",[where("paidBy","==",pid)]); } }
-    sub("rates",null,v=>{S.rates={}; v.forEach(r=>S.rates[r.id]=r)}); sub("meta",null,v=>{S.meta=v.find(x=>x.id==="trip")||{}; S.awards=v.find(x=>x.id==="awards")||null;});
+    sub("rates",null,v=>{S.rates={}; v.forEach(r=>S.rates[r.id]=r)}); sub("meta",null,v=>{S.meta=v.find(x=>x.id==="trip")||{}; S.awards=v.find(x=>x.id==="awards")||null; S.seenBase=v.find(x=>x.id==="seenBase")||null;});
     if(S.isOwner) sub("wallet","at",v=>{ S.wallet=v; const old=v.filter(w=>!w.vis); if(old.length){ const b=writeBatch(fs); old.forEach(w=>b.update(doc(fs,"wallet/"+w.id),{vis:["all"]})); b.commit().catch(()=>{}); } });
     else { const parts={}; const merge=()=>{ const m=new Map(); Object.values(parts).forEach(a=>a.forEach(w=>m.set(w.id,w))); S.wallet=[...m.values()].sort((a,b)=>(a.at||0)-(b.at||0)); render(); };
       const wq=(key,cons)=>unsubs.push(onSnapshot(query(collection(fs,"wallet"),...cons),sn=>{ parts[key]=sn.docs.map(d=>({id:d.id,...d.data()})); merge(); },e=>console.warn("wallet",key,e)));
