@@ -1,6 +1,6 @@
 rules_version = '2';
 // Japan Trip 2026 — who can do what.
-// Owner (role 'admin'): everything. Planner: edit trip data. Traveler: view only.
+// Owner (role 'admin'): everything. Planner: edit trip data. Traveler: view only. Viewer: the itinerary only.
 // Paste this into Firebase console → Firestore Database → Rules → Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -13,7 +13,8 @@ service cloud.firestore {
     function myRole() { return get(memberDoc()).data.role; }
     function isAdmin() { return isOwner() || (isMember() && myRole() == 'admin'); }
     function isPlanner() { return isAdmin() || (isMember() && myRole() == 'planner'); }
-    function canRead() { return isMember() || isOwner(); }
+    function canRead() { return isOwner() || (isMember() && myRole() != 'viewer'); }
+    function canReadPlan() { return isMember() || isOwner(); }
     function myPid() { return isMember() ? get(memberDoc()).data.get('personId', '-') : '-'; }
     function seesVis(d) { return !('vis' in d) || 'all' in d.vis || myPid() in d.vis; }
 
@@ -33,7 +34,7 @@ service cloud.firestore {
         (request.resource.data.invite is string
           && exists(/databases/$(database)/documents/invites/$(request.resource.data.invite))
           && get(/databases/$(database)/documents/invites/$(request.resource.data.invite)).data.role == request.resource.data.role
-          && request.resource.data.role in ['planner', 'traveler'])
+          && request.resource.data.role in ['planner', 'traveler', 'viewer'])
       );
       // The Owner changes roles and who's who. Members can update their own record, but not their role,
       // and can set their name only once, with a claim that's theirs (so two people can't take the same name).
@@ -97,7 +98,7 @@ service cloud.firestore {
 
     // Name claims: one person in the trip = one account. First claim wins; only the Owner can move or remove one.
     match /claims/{pid} {
-      allow read: if canRead();
+      allow read: if canReadPlan();
       allow create: if isAdmin() || (isMember() && request.resource.data.uid == request.auth.uid
                     && get(memberDoc()).data.get('personId', null) == null);
       allow update, delete: if isAdmin();
@@ -105,7 +106,8 @@ service cloud.firestore {
 
     // Trip data.
     match /{col}/{id} {
-      allow read: if canRead() && col in ['days','notes','tasks','people','rates','meta','shopping'];
+      allow read: if canRead() && col in ['days','notes','tasks','people','rates','meta','shopping']
+                  || canReadPlan() && col in ['days','people','meta'];
       allow create, update: if isPlanner() && col in ['days','notes','tasks','people','rates','meta','shopping'];
       allow delete: if col in ['days','notes','tasks','rates','meta','shopping'] && isPlanner()
                     || col == 'people' && isAdmin();
