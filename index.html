@@ -427,7 +427,8 @@ const wnReady=()=>S.ready&&S.myId&&S.days.length;
 function wnEnsureBase(){ if(!wnReady()||wnLoad()) return;
   const sb=S.seenBase&&S.seenBase.m;
   if(sb&&typeof sb==="object"){ const hidden=new Set(S.days.filter(d=>!canSeeDay(d)).map(d=>d.id)); const m={};
-    for(const [k,v] of Object.entries(sb)) if(v&&v.h&&!(v.d&&hidden.has(v.d))) m[k]=v;
+    const known=new Set(S.days.map(d=>d.id)), vw=isViewer();
+    for(const [k,v] of Object.entries(sb)) if(v&&v.h&&!(v.d&&hidden.has(v.d))&&!(vw&&v.d&&!known.has(v.d))) m[k]=v;
     wnSave(m); } else wnSave(wnSnap()); }
 function wnUnseen(){ if(!wnReady()) return [];
   const refs=[S.days,S.notes,S.tasks,S.shopping,S.myId].join?[S.days,S.notes,S.tasks,S.shopping,S.myId]:null;
@@ -852,6 +853,7 @@ function addressFor(hotel){ return (S.meta.addresses||[]).find(a=>hotel&&a.match
 const isImg = w => (w.kind||"").startsWith("image");
 function canSeeDay(d){
   const v=d.visibleTo||[]; if(!v.length || S.isOwner) return true;
+  if(isViewer()) return false; // Viewers only see days shared with everyone
   const me=myPerson(); return !!(me && v.includes(me.id));
 }
 function viewGate(){
@@ -2143,10 +2145,12 @@ document.addEventListener("input",ev=>{ if(ev.target.id==="cvY"){ S.cv=ev.target
     unsubs.push(q.onSnapshot(snap=>{cb(snap.docs.map(d=>({id:d.id,...d.data()}))); render(); },()=>{})); };
   let dataStarted=false;
   const startData=()=>{ if(dataStarted) return; dataStarted=true;
-    if(isViewer()){ sub("days","order",v=>S.days=v); sub("people","order",v=>S.people=v);
+    if(isViewer()){ unsubs.push(onSnapshot(query(collection(fs,"days"),where("visibleTo","==",[])),sn=>{ S.days=sn.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.order||0)-(b.order||0)); render(); },e=>console.warn("days",e))); sub("people","order",v=>S.people=v);
       sub("meta",null,v=>{S.meta=v.find(x=>x.id==="trip")||{}; S.seenBase=v.find(x=>x.id==="seenBase")||null;}); sub("claims",null,v=>S.claims=v);
       setTimeout(()=>{S.ready=true; render();},400); return; }
-    sub("days","order",v=>S.days=v); sub("notes","order",v=>{S.notes=v; if(S.ready) migrateTransport();}); sub("tasks","order",v=>S.tasks=v);
+    sub("days","order",v=>{ S.days=v; // Viewers can only load days with visibleTo == [], so every day needs the field (older/imported days may not have it)
+      const miss=S.isOwner?v.filter(d=>!Array.isArray(d.visibleTo)):[]; if(miss.length){ const b=writeBatch(fs); miss.forEach(d=>b.update(doc(fs,"days/"+d.id),{visibleTo:[]})); b.commit().catch(()=>{}); } });
+    sub("notes","order",v=>{S.notes=v; if(S.ready) migrateTransport();}); sub("tasks","order",v=>S.tasks=v);
     sub("people","order",v=>S.people=v); if(S.isOwner) sub("expenses",null,v=>S.expenses=v);
     else { const xp={}; const xm=()=>{ const m=new Map(); Object.values(xp).forEach(a=>a.forEach(x=>m.set(x.id,x))); S.expenses=[...m.values()]; render(); };
       const xq=(k,cons)=>unsubs.push(onSnapshot(query(collection(fs,"expenses"),...cons),sn=>{ xp[k]=sn.docs.map(d=>({id:d.id,...d.data()})); xm(); },e=>console.warn("expenses",k,e)));

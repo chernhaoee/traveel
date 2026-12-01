@@ -1,6 +1,6 @@
 rules_version = '2';
 // Japan Trip 2026 — who can do what.
-// Owner (role 'admin'): everything. Planner: edit trip data. Traveler: view only. Viewer: the itinerary only.
+// Owner (role 'admin'): everything. Planner: edit trip data. Traveler: view only. Viewer: the itinerary only, and only days shared with everyone.
 // Paste this into Firebase console → Firestore Database → Rules → Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -107,7 +107,7 @@ service cloud.firestore {
     // Trip data.
     match /{col}/{id} {
       allow read: if canRead() && col in ['days','notes','tasks','people','rates','meta','shopping']
-                  || canReadPlan() && col in ['days','people','meta'];
+                  || canReadPlan() && (col in ['people','meta'] || col == 'days' && resource.data.visibleTo == []);
       allow create, update: if isPlanner() && col in ['days','notes','tasks','people','rates','meta','shopping'];
       allow delete: if col in ['days','notes','tasks','rates','meta','shopping'] && isPlanner()
                     || col == 'people' && isAdmin();
