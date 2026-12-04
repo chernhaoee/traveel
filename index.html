@@ -208,7 +208,7 @@ details.dn ul{margin:8px 0 0;padding-left:18px;display:flex;flex-direction:colum
 .li:last-child{border-bottom:0}
 .li.tap{cursor:pointer}
 .li .main{flex:1;min-width:0}
-.stl{cursor:pointer;align-items:center}.stl input{width:22px;height:22px;flex:none;accent-color:var(--accent,#e5484d);margin:0}
+.stl{cursor:pointer;align-items:center}.sti{padding:10px 0;border-bottom:1px solid var(--line)}.stc{display:flex;align-items:center;gap:10px;padding:7px 0 0;cursor:pointer}.stc span:nth-child(2){flex:1}.stc input{width:22px;height:22px;flex:none;accent-color:var(--accent,#e5484d);margin:0}.stbar{position:sticky;bottom:0;background:var(--surface,#fff);padding:10px 0 2px;margin-top:8px}.stl input{width:22px;height:22px;flex:none;accent-color:var(--accent,#e5484d);margin:0}
 .li .ti{font-weight:600}
 .li .sub{font-size:12.5px;color:var(--muted)}
 .li .amt{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
@@ -446,9 +446,25 @@ const wnSeenAll=()=>{ wnSave(wnSnap()); render(); };
 function settleSheet(){
   const me=(myPerson()||{}).id; const P=pairDebts().filter(x=>S.isOwner||x.from===me||x.to===me);
   if(!P.length){ toast("All square, nothing to settle"); return; }
-  openSheet("Settle up",`<div class="hint" style="margin-bottom:10px">Exact debts, by who actually paid. Pick one, then tick what's been paid back.</div>
-    <div class="list" id="stPairs">${P.map((x,i)=>`<button type="button" class="li tap" data-pair="${i}"><div class="main"><div class="ti">${esc(pname(x.from))} → ${esc(pname(x.to))}</div><div class="sub">${x.items.length} item${x.items.length>1?"s":""} not paid back yet</div></div><div class="amt">${rm(x.v)}</div></button>`).join("")}</div>
-    <div id="stItems" hidden></div>`,p=>{
+  // by item: every expense with someone still to pay back (that I can settle)
+  const items=[]; const seen=new Map();
+  P.forEach(x=>x.items.forEach(([e,sh])=>{ if(!seen.has(e.id)){ seen.set(e.id,{e,rows:[]}); items.push(seen.get(e.id)); } seen.get(e.id).rows.push([x.from,sh]); }));
+  items.sort((a,b)=>(b.e.date||"").localeCompare(a.e.date||"")||(b.e.createdAt||0)-(a.e.createdAt||0));
+  const chk=(e,pid,sh,on)=>`<label class="stc"><input type="checkbox" data-eid="${esc(e.id)}" data-pid="${esc(pid)}" data-sh="${sh}"${on?" checked":""}><span>${esc(pname(pid))}</span><span class="num">${rm(sh)}</span></label>`;
+  openSheet("Settle up",`<div class="seg" role="group" id="stMode" style="margin-bottom:10px"><button type="button" data-v="item" aria-pressed="true">By item</button><button type="button" data-v="person" aria-pressed="false">By person</button></div>
+    <div id="stByItem"><div class="hint" style="margin-bottom:6px">Tick each person who has paid back for that item.</div>
+      ${items.map(({e,rows})=>`<div class="sti"><div class="row" style="justify-content:space-between;gap:8px"><div style="min-width:0"><div class="ti" style="font-weight:600">${esc(e.title||e.cat)}</div><div class="small muted">${esc(fmtDate(e.date))} · ${esc(pname(e.paidBy))} paid ${esc(amtLabel(e))}</div></div>${rows.length>1?`<button type="button" class="btn small plain" data-allof="${esc(e.id)}">All</button>`:""}</div>${rows.map(([pid,sh])=>chk(e,pid,sh,false)).join("")}</div>`).join("")}</div>
+    <div id="stByPerson" hidden><div class="hint" style="margin-bottom:10px">Exact debts, by who actually paid. Pick one, then tick what's been paid back.</div>
+      <div class="list" id="stPairs">${P.map((x,i)=>`<button type="button" class="li tap" data-pair="${i}"><div class="main"><div class="ti">${esc(pname(x.from))} → ${esc(pname(x.to))}</div><div class="sub">${x.items.length} item${x.items.length>1?"s":""} not paid back yet</div></div><div class="amt">${rm(x.v)}</div></button>`).join("")}</div>
+      <div id="stItems" hidden></div></div>
+    <div class="stbar"><button class="btn primary" id="stGo" style="width:100%"></button></div>`,p=>{
+    const mode=()=>$("#stMode button[aria-pressed=true]",p).dataset.v;
+    const scope=()=>mode()==="item"?$("#stByItem",p):$("#stItems",p);
+    const on=()=>[...scope().querySelectorAll("input[data-eid]:checked")], tot=()=>on().reduce((a,b)=>a+Number(b.dataset.sh),0);
+    const sync=()=>{ const n=on().length, g=$("#stGo",p); g.disabled=!n; g.textContent=n?`Mark ${n} paid back · ${rm(tot())}`:(mode()==="person"&&$("#stItems",p).hidden?"Pick someone first":"Tick at least one"); };
+    $("#stMode",p).addEventListener("click",ev=>{ const b=ev.target.closest("button"); if(!b) return; $("#stMode",p).querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",String(x===b))); $("#stByItem",p).hidden=b.dataset.v!=="item"; $("#stByPerson",p).hidden=b.dataset.v!=="person"; sync(); });
+    p.addEventListener("change",sync);
+    $("#stByItem",p).addEventListener("click",ev=>{ const b=ev.target.closest("[data-allof]"); if(!b) return; const bx=[...$("#stByItem",p).querySelectorAll(`input[data-eid="${CSS.escape(b.dataset.allof)}"]`)]; const all=bx.every(x=>x.checked); bx.forEach(x=>x.checked=!all); sync(); });
     const pairs=$("#stPairs",p), box=$("#stItems",p);
     pairs.addEventListener("click",ev=>{ const b=ev.target.closest("[data-pair]"); if(b) show(P[+b.dataset.pair]); });
     function show(x){
@@ -456,20 +472,21 @@ function settleSheet(){
       box.innerHTML=`<button type="button" class="btn small plain" id="stBack">← All debts</button>
         <h3 style="margin:12px 0 2px">${esc(pname(x.from))} paid ${esc(pname(x.to))} back for</h3>
         <div class="row" style="margin-bottom:6px"><button type="button" class="btn small plain" id="stAll">Tick all</button><button type="button" class="btn small plain" id="stNone">Untick all</button></div>
-        <div class="list">${x.items.map(([e,sh])=>`<label class="li stl"><input type="checkbox" data-eid="${esc(e.id)}" data-sh="${sh}" checked><div class="main"><div class="ti">${esc(e.title||e.cat)}</div><div class="sub">${esc(fmtDate(e.date))} · share of ${esc(amtLabel(e))}</div></div><div class="amt">${rm(sh)}</div></label>`).join("")}</div>
-        <button class="btn primary" id="stGo" style="margin-top:12px"></button>`;
-      const boxes=()=>[...box.querySelectorAll("input[data-eid]")], on=()=>boxes().filter(b=>b.checked), tot=()=>on().reduce((a,b)=>a+Number(b.dataset.sh),0);
-      const sync=()=>{ const n=on().length, g=$("#stGo",p); g.disabled=!n; g.textContent=n?`Mark ${n} paid back · ${rm(tot())}`:"Tick at least one"; };
-      box.addEventListener("change",sync); sync();
+        <div class="list">${x.items.map(([e,sh])=>`<label class="li stl"><input type="checkbox" data-eid="${esc(e.id)}" data-pid="${esc(x.from)}" data-sh="${sh}" checked><div class="main"><div class="ti">${esc(e.title||e.cat)}</div><div class="sub">${esc(fmtDate(e.date))} · share of ${esc(amtLabel(e))}</div></div><div class="amt">${rm(sh)}</div></label>`).join("")}</div>`;
+      const boxes=()=>[...box.querySelectorAll("input[data-eid]")];
       $("#stAll",p).onclick=()=>{ boxes().forEach(b=>b.checked=true); sync(); };
       $("#stNone",p).onclick=()=>{ boxes().forEach(b=>b.checked=false); sync(); };
-      $("#stBack",p).onclick=()=>{ box.hidden=true; pairs.hidden=false; };
-      $("#stGo",p).onclick=async()=>{ const sel=on(), t=tot();
-        const ok=await write(async()=>{ for(let i=0;i<sel.length;i+=400){ const b=writeBatch(fs);
-          sel.slice(i,i+400).forEach(c=>{ const e=S.expenses.find(z=>z.id===c.dataset.eid); if(e) b.update(doc(fs,"expenses/"+e.id),{settledBy:[...new Set([...(e.settledBy||[]),x.from])]}); });
-          await b.commit(); } },"Settled",["Settled up",`${pname(x.from)} → ${pname(x.to)} · ${rm(t)} (${sel.length} item${sel.length>1?"s":""})`]);
-        if(ok) closeSheet(); };
+      $("#stBack",p).onclick=()=>{ box.hidden=true; pairs.hidden=false; box.innerHTML=""; sync(); };
+      sync();
     }
+    sync();
+    $("#stGo",p).onclick=async()=>{ const sel=on(), t=tot(); if(!sel.length) return;
+      const by=new Map(); sel.forEach(c=>{ if(!by.has(c.dataset.eid)) by.set(c.dataset.eid,new Set()); by.get(c.dataset.eid).add(c.dataset.pid); });
+      const who=[...new Set(sel.map(c=>pname(c.dataset.pid)))].join(", ");
+      const ok=await write(async()=>{ const ids=[...by.keys()]; for(let i=0;i<ids.length;i+=400){ const b=writeBatch(fs);
+          ids.slice(i,i+400).forEach(id=>{ const e=S.expenses.find(z=>z.id===id); if(e) b.update(doc(fs,"expenses/"+id),{settledBy:[...new Set([...(e.settledBy||[]),...by.get(id)])]}); });
+          await b.commit(); } },"Settled",["Settled up",`${who} · ${rm(t)} (${sel.length} share${sel.length>1?"s":""} on ${by.size} item${by.size>1?"s":""})`]);
+      if(ok) closeSheet(); };
   });
 }
 function whatsNewSheet(){
@@ -816,6 +833,11 @@ function pairDebts(){ // exact, by who actually paid: [{from,to,v,items:[[expens
     for(const id of owesFor(e)){ if(paidBack(e,id)) continue; const k=id+">"+e.paidBy;
       const x=pair.get(k)||{from:id,to:e.paidBy,v:0,items:[]}; x.v+=sh; x.items.push([e,sh]); pair.set(k,x); } }
   return [...pair.values()].filter(x=>x.v>0.005).sort((a,b)=>b.v-a.v);
+}
+function pairNet(){ // who owes whom, by who actually paid; two people who owe each other are netted
+  const m=new Map();
+  for(const x of pairDebts()){ const [a,b]=[x.from,x.to].sort(), k=a+"|"+b, sign=x.from===a?1:-1; m.set(k,(m.get(k)||0)+sign*x.v); }
+  return [...m.entries()].map(([k,v])=>{ const [a,b]=k.split("|"); return v>0?[a,b,v]:[b,a,-v]; }).filter(x=>x[2]>0.005).sort((p,q)=>q[2]-p[2]);
 }
 function myDebts(){ // exact pairwise, from expenses I'm in (all of which I can see)
   const me=myPerson(); if(!me) return []; const pair={};
@@ -1355,9 +1377,11 @@ function viewSpend(){
   </div>
   <div class="section">
     <div class="row"><h3>Who owes who</h3><div class="spacer"></div>${W()&&S.people.length&&myPerson()?`<button class="btn small" data-act="settleUp">Settle up</button>`:""}</div>
-    ${S.people.length?(S.isOwner?`<div class="card"><dl class="kv">${S.people.map(p=>`<dt>${esc(p.name)}</dt><dd class="${net[p.id]>0.005?"pos":net[p.id]<-0.005?"neg":""}">${net[p.id]>0.005?"gets back ":net[p.id]<-0.005?"owes ":""}${rm(Math.abs(net[p.id]||0))}</dd>`).join("")}</dl>
-      ${moves.length?`<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px" class="small">${moves.map(([a,b,v])=>`<div class="row" style="justify-content:space-between"><span><strong>${esc(pname(a))}</strong> pays <strong>${esc(pname(b))}</strong></span><span class="num" style="font-weight:600">${rm(v)}</span></div>`).join("")}</div>`:`<div class="small muted" style="margin-top:10px">All square.</div>`}
-      <div class="hint" style="margin-top:8px">You see everyone's spending as the Owner, so this is the whole group, settled in the fewest transfers. <strong>Settle up</strong> shows the exact debts by who actually paid, and lets you tick off what's been paid back.</div>`
+    ${S.people.length?(S.isOwner?(()=>{ const PN=pairNet(); return `<div class="card">${PN.length?PN.map(([a,b,v])=>`<div class="row" style="justify-content:space-between;padding:3px 0"><span><strong>${esc(pname(a))}</strong> owes <strong>${esc(pname(b))}</strong></span><span class="num" style="font-weight:600">${rm(v)}</span></div>`).join(""):`<div class="small muted">All square.</div>`}
+      <div class="hint" style="margin-top:8px">Straight from who paid for what. If two people owe each other, only the difference shows.</div>
+      ${PN.length?`<details class="dn" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><summary>Fewest transfers (optional)</summary><dl class="kv small" style="margin-top:8px">${S.people.map(p=>`<dt>${esc(p.name)}</dt><dd class="${net[p.id]>0.005?"pos":net[p.id]<-0.005?"neg":""}">${net[p.id]>0.005?"gets back ":net[p.id]<-0.005?"owes ":""}${rm(Math.abs(net[p.id]||0))}</dd>`).join("")}</dl>
+        <div class="small" style="margin-top:6px">${moves.map(([a,b,v])=>`<div class="row" style="justify-content:space-between"><span><strong>${esc(pname(a))}</strong> pays <strong>${esc(pname(b))}</strong></span><span class="num" style="font-weight:600">${rm(v)}</span></div>`).join("")}</div>
+        <div class="hint">Same money, fewer bank transfers: debts get rerouted, e.g. Dylan pays Chern Hao instead of Jackson, and Jackson pays Chern Hao that much less. Only use this if everyone agrees.</div></details>`:""}`; })()
       :(()=>{ const D=myDebts(); return `<div class="card">${myPerson()?(D.length?D.map(([id,v])=>`<div class="row" style="justify-content:space-between"><span>${v>0?`<strong>${esc(pname(id))}</strong> owes you`:`You owe <strong>${esc(pname(id))}</strong>`}</span><span class="num ${v>0?"pos":"neg"}" style="font-weight:600">${rm(Math.abs(v))}</span></div>`).join(""):`<div class="small muted">All square.</div>`):`<div class="small muted">Pick your name in the Trip tab to see what you owe.</div>`}
       <div class="hint" style="margin-top:8px">Just your own debts, from the spending you're part of.${W()?" Tap <strong>Settle up</strong> to tick off what's been paid back.":""}</div>`})())+`
       <div class="hint" style="margin-top:8px">Uses the ringgit amount for things charged in RM, the bank amount when it's filled in, otherwise yen × the day's rate.</div></div>`:`<div class="empty">Add the people in the Trip tab to split costs.</div>`}
