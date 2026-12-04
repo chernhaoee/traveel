@@ -766,11 +766,17 @@ function applyTheme(){
 applyTheme(); fxStart();
 
 /* ---------- money ---------- */
-async function fetchLiveRate(){
-  try{ const r=await fetch("https://api.frankfurter.app/latest?from=JPY&to=MYR"); const j=await r.json(); if(j&&j.rates&&j.rates.MYR) return {rate100:j.rates.MYR*100,source:"ECB via Frankfurter ("+j.date+")",date:j.date}; }catch(e){}
-  try{ const r=await fetch("https://open.er-api.com/v6/latest/JPY"); const j=await r.json(); if(j&&j.rates&&j.rates.MYR) return {rate100:j.rates.MYR*100,source:"open.er-api.com",date:todayJST()}; }catch(e){}
+async function fetchLiveRate(){ // live market rate first; the daily ones lag by up to a day
+  const get=async u=>{ const c=new AbortController(), t=setTimeout(()=>c.abort(),7000); try{ const r=await fetch(u,{signal:c.signal,cache:"no-store"}); return r.ok?await r.json():null; } finally{ clearTimeout(t); } };
+  const ok=v=>v>0.015&&v<0.05; // sanity: RM per ¥1
+  const now=()=>new Date().toLocaleTimeString("en-GB",{timeZone:"Asia/Kuala_Lumpur",hour:"2-digit",minute:"2-digit"});
+  try{ const j=await get("https://api.coinbase.com/v2/exchange-rates?currency=JPY"); const v=parseFloat(j&&j.data&&j.data.rates&&j.data.rates.MYR); if(ok(v)) return {rate100:v*100,source:"live market rate via Coinbase, "+now()+" MYT",date:todayJST(),live:true}; }catch(e){}
+  try{ const j=await get("https://open.er-api.com/v6/latest/JPY"); const v=j&&j.rates&&j.rates.MYR; if(ok(v)) return {rate100:v*100,source:"open.er-api.com (daily, "+String(j.time_last_update_utc||"").slice(5,16)+")",date:todayJST()}; }catch(e){}
+  try{ const j=await get("https://api.frankfurter.app/latest?from=JPY&to=MYR"); const v=j&&j.rates&&j.rates.MYR; if(ok(v)) return {rate100:v*100,source:"ECB via Frankfurter (daily, "+j.date+")",date:j.date}; }catch(e){}
   return null;
 }
+const AUTO_EVERY=3*60*60*1000; // refresh today's auto rate every 3h while the app is open (never overwrites a rate someone typed)
+const autoStale = t => { const r=S.rates[t]; return !r || (r.auto && Date.now()-(r.setAt||0)>AUTO_EVERY); };
 function rateFor(date){
   if(S.rates[date]) return {...S.rates[date],date,exact:true};
   const ds=Object.keys(S.rates).filter(d=>d<=date).sort(); const any=Object.keys(S.rates).sort();
@@ -2237,14 +2243,16 @@ document.addEventListener("input",ev=>{ if(ev.target.id==="cvY"){ S.cv=ev.target
       if((S.member||{}).personId) wq("me",[where("vis","array-contains",S.member.personId)]); } sub("shopping","at",v=>S.shopping=v); sub("members",null,v=>S.members=v); sub("claims",null,v=>{S.claims=v; if(S.isOwner) backfillClaims();});
     if(S.isOwner) unsubs.push(S.db.collection("audit").orderBy("at","desc").limit(60).onSnapshot(snap=>{ S.audit=snap.docs.map(d=>({id:d.id,...d.data()})); render(); },()=>{}));
     if(S.isOwner) sub("invites","at",v=>S.invites=v,"desc");
-    setTimeout(()=>{S.ready=true; render(); setTimeout(()=>{ if(S.canWrite&&!S.rates[todayJST()]) autoRate(); migrateTransport(); },1500); },400);
+    setTimeout(()=>{S.ready=true; render(); setTimeout(()=>{ if(S.canWrite&&autoStale(todayJST())) autoRate(); migrateTransport(); },1500); },400);
   };
   const autoRate=async()=>{ const lr=await fetchLiveRate(); if(!lr) return; S.liveRate={rate100:lr.rate100,source:lr.source,date:lr.date}; render();
     // Planners/Owner save it as today's rate once a day, so spending and budgets use it without anyone tapping a button
-    const t=todayJST(); if(S.canWrite&&S.ready&&!S.rates[t]&&ls.get("autoRate","")!==t){ ls.set("autoRate",t);
-      try{ await setDoc(doc(fs,"rates/"+t),{rate100:Math.round(lr.rate100*10000)/10000,source:"Auto: mid-market rate (same basis as Wise, before fees) · "+lr.source,auto:true,setAt:Date.now()}); }catch(e){} } };
+    const t=todayJST(), cur=S.rates[t], last=Number(ls.get("autoRateAt","0"))||0;
+    const may=!cur || (cur.auto && lr.live && Date.now()-(cur.setAt||0)>AUTO_EVERY);
+    if(S.canWrite&&S.ready&&may&&Date.now()-last>AUTO_EVERY&&lr.date===t){ ls.set("autoRateAt",String(Date.now()));
+      try{ await setDoc(doc(fs,"rates/"+t),{rate100:Math.round(lr.rate100*10000)/10000,source:"Auto: "+lr.source+" · mid-market, before bank fees",auto:true,setAt:Date.now()}); }catch(e){} } };
   autoRate(); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) autoRate(); });
-  setInterval(()=>{ if(S.ready&&!S.rates[todayJST()]) autoRate(); },60*60*1000);
+  setInterval(()=>{ if(S.ready&&autoStale(todayJST())) autoRate(); },60*60*1000);
   onAuthStateChanged(auth, async u=>{
     stopAll(); dataStarted=false; S.authChecked=true; S.authUser=u||null; S.myId=u?u.uid:null;
     S.ownerUid=undefined; S.member=undefined; render();
