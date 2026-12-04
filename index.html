@@ -740,6 +740,8 @@ const splitOf = e => (e.split&&e.split.length?e.split:S.people.map(p=>p.id));
 function rmOf(e){ let b=basis(e); if(b==null){ const r=(rateFor(e.date)||{}).rate100; if(r) b=(e.yen||0)*r/100; } return b; }
 // What this expense costs one person. A treat is all on whoever paid; everyone else pays nothing.
 const eachPaid = e => !!e.each; // split evenly, and everyone paid their own part: nobody owes anybody
+const isSettled = e => !!e.settled && !e.treat && !e.each; // one person paid, and everyone has since paid them back
+const noDebt = e => eachPaid(e) || isSettled(e); // nobody owes anybody for this one
 function shareFor(e,pid){ const n=splitOf(e).length||1;
   if(e.treat) return e.paidBy===pid?{f:1,n}:{f:0,n};
   return splitOf(e).includes(pid)?{f:1/n,n}:{f:0,n}; }
@@ -757,7 +759,7 @@ function totals(){
 function balances(){
   const net={}; S.people.forEach(p=>net[p.id]=0);
   for(const e of S.expenses){
-    const v=basis(e); if(v==null||!e.paidBy||e.treat||eachPaid(e)) continue;
+    const v=basis(e); if(v==null||!e.paidBy||e.treat||noDebt(e)) continue;
     const split=(e.split&&e.split.length?e.split:S.people.map(p=>p.id)).filter(id=>id in net);
     if(!split.length) continue;
     if(e.paidBy in net) net[e.paidBy]+=v;
@@ -772,7 +774,7 @@ function balances(){
 }
 function myDebts(){ // exact pairwise, from expenses I'm in (all of which I can see)
   const me=myPerson(); if(!me) return []; const pair={};
-  for(const e of S.expenses){ const v=basis(e); if(v==null||!e.paidBy||e.treat||eachPaid(e)) continue;
+  for(const e of S.expenses){ const v=basis(e); if(v==null||!e.paidBy||e.treat||noDebt(e)) continue;
     const split=(e.split&&e.split.length?e.split:S.people.map(p=>p.id)); const sh=v/split.length;
     if(e.paidBy===me.id) split.forEach(id=>{ if(id!==me.id) pair[id]=(pair[id]||0)+sh; });
     else if(split.includes(me.id)) pair[e.paidBy]=(pair[e.paidBy]||0)-sh; }
@@ -1173,7 +1175,7 @@ function myBudget(){
   for(const e of S.expenses){
     const {f}=shareFor(e,me.id);
     if(f){ yenShare+=yenEq(e)*f; const b=rmOf(e); if(b!=null) rmShare+=b*f; }
-    if(eachPaid(e)){ if(splitOf(e).includes(me.id)){ paid+=yenEq(e)/splitOf(e).length; const b=basis(e); if(b!=null) paidRM+=b/splitOf(e).length; } }
+    if(noDebt(e)){ if(splitOf(e).includes(me.id)){ paid+=yenEq(e)/splitOf(e).length; const b=basis(e); if(b!=null) paidRM+=b/splitOf(e).length; } }
     else if(e.paidBy===me.id){ paid+=yenEq(e); const b=basis(e); if(b!=null) paidRM+=b; }
   }
   let cur=ls.get("budgetCur_"+me.id,"JPY"); const bRM=Number(ls.get("budgetRM_"+me.id,""))||0, bRate=0;
@@ -1236,7 +1238,7 @@ function viewMine(){
     <div class="card"><dl class="kv">
       ${treats>0.005?`<dt>On me</dt><dd>${rm(forMe)}</dd><dt>Treating others</dt><dd>${rm(treats)}${Object.keys(treatTo).length?`<br><span class="small muted">${Object.entries(treatTo).map(([id,v])=>`${esc(pname(id))} ${rm(v)}`).join(" · ")}</span>`:""}</dd>`:""}
       ${gotRM>0.005?`<dt>Treated by others</dt><dd class="pos">${rm(gotRM)}<br><span class="small muted">not counted as my spending</span></dd>`:""}
-      <dt>I paid up front</dt><dd>${rm(S.expenses.reduce((a,e)=>a+(eachPaid(e)?(splitOf(e).includes(me.id)?(basis(e)||0)/splitOf(e).length:0):(e.paidBy===me.id?(basis(e)||0):0)),0))}</dd>
+      <dt>I paid (after settling up)</dt><dd>${rm(S.expenses.reduce((a,e)=>a+(noDebt(e)?(splitOf(e).includes(me.id)?(basis(e)||0)/splitOf(e).length:0):(e.paidBy===me.id?(basis(e)||0):0)),0))}</dd>
       <dt>Others owe me</dt><dd class="${owed>0.005?"pos":""}">${rm(owed)}</dd>
       <dt>I owe others</dt><dd class="${owe>0.005?"neg":""}">${rm(owe)}</dd>
     </dl><div class="hint" style="margin-top:6px">Your share of everything you're in: your half of a shared ticket, your quarter of a group dinner, all of your own stuff, and all of anything you treated. Details per person are under Group → Who owes who.</div></div>
@@ -1246,7 +1248,7 @@ function viewMine(){
   ${Object.keys(byDate).length?Object.entries(byDate).map(([dt,arr])=>`
     <div class="grouphead"><h3>${esc(fmtDate(dt))}</h3><span class="small muted num">${rm(arr.reduce((a,e)=>a+(meta(e).rm||0),0))}</span></div>
     <div class="list">${arr.map(e=>{ const x=meta(e); const mineTreat=e.treat&&e.paidBy===me.id, theirTreat=e.treat&&!mineTreat;
-      const who=eachPaid(e)?`split ${x.n} ways · everyone paid their own`:mineTreat?`my treat${x.n>1||!splitOf(e).includes(me.id)?` for ${splitOf(e).map(id=>id===me.id?"me":pname(id)).join(", ")}`:""}`:theirTreat?`${esc(pname(e.paidBy))}'s treat`:`${x.n>1?`split ${x.n} ways`:"just me"}${e.paidBy===me.id?" · I paid":` · ${esc(pname(e.paidBy))} paid`}`;
+      const who=eachPaid(e)?`split ${x.n} ways · everyone paid their own`:mineTreat?`my treat${x.n>1||!splitOf(e).includes(me.id)?` for ${splitOf(e).map(id=>id===me.id?"me":pname(id)).join(", ")}`:""}`:theirTreat?`${esc(pname(e.paidBy))}'s treat`:`${x.n>1?`split ${x.n} ways`:"just me"}${e.paidBy===me.id?" · I paid":` · ${esc(pname(e.paidBy))} paid`}${isSettled(e)?" · ✅ settled":""}`;
       return `
       <button class="li${W()?" tap":""}" ${W()?`data-exp="${esc(e.id)}"`:"disabled"}>
         <div class="main"><div class="ti">${e.treat?"🎁 ":""}${esc(e.title||e.cat)}</div>
@@ -1268,7 +1270,7 @@ function viewSpend(){
     <div class="list">${arr.map(e=>{const v=est(e);return `
       <button class="li${W()?" tap":""}" ${W()?`data-exp="${esc(e.id)}"`:"disabled"}>
         <div class="main"><div class="ti">${esc(e.title||e.cat)}</div>
-          <div class="sub">${esc(e.cat||"Other")} · ${e.treat?`🎁 ${esc(pname(e.paidBy))}'s treat`:eachPaid(e)?`each paid their own`:`${esc(pname(e.paidBy))} paid`} · ${isRM(e)?"Paid in RM":e.method==="cash"?"Cash":"Card"}${e.split&&e.split.length&&e.split.length<S.people.length?` · split ${e.split.length}`:""}</div>
+          <div class="sub">${esc(e.cat||"Other")} · ${e.treat?`🎁 ${esc(pname(e.paidBy))}'s treat`:eachPaid(e)?`each paid their own`:`${esc(pname(e.paidBy))} paid${isSettled(e)?" · ✅ settled":""}`} · ${isRM(e)?"Paid in RM":e.method==="cash"?"Cash":"Card"}${e.split&&e.split.length&&e.split.length<S.people.length?` · split ${e.split.length}`:""}</div>
           ${W()?`<div class="row" style="gap:6px;margin-top:6px">${!isRM(e)&&e.method==="card"&&!(e.bank>0)?`<span class="tag" data-bankfocus>+ Add bank amount</span>`:""}<span class="tag" style="border-color:var(--line);color:var(--muted)">Edit / delete</span></div>`:""}
         </div>
         <div class="amt">${isRM(e)?`${rm(e.rm||0)}<small>Charged in ringgit</small>`:`${yen(e.yen)}<small>${v==null?"Rate: not set":"Rate: "+rm(v)}${e.method==="card"?(e.bank>0?`<br>Bank: ${rm(e.bank)} <span class="${e.bank>v?"neg":"pos"}">${v?`(${e.bank>v?"+":""}${((e.bank-v)/v*100).toFixed(1)}%)`:""}</span>`:"<br>Bank: —"):""}</small>`}</div>
@@ -1862,6 +1864,7 @@ function expenseSheet(id,focusBank){
       <div class="f"><span class="lab">Paid with</span><div class="pick" id="eMeth"><button type="button" data-v="card" aria-pressed="${e.method==="card"}">Card</button><button type="button" data-v="cash" aria-pressed="${e.method==="cash"}">Cash</button></div></div></div>
     <div class="seg" role="group" id="eTreat"><button type="button" data-v="split" aria-pressed="${!e.treat&&!e.each}">One person paid</button><button type="button" data-v="each" aria-pressed="${!!e.each}">Each paid own</button><button type="button" data-v="treat" aria-pressed="${!!e.treat}">🎁 Treat</button></div>
     <div class="f"><span class="lab" id="eSplitLab">${e.treat?"Who it's for":"Split between"}</span><div class="pick" id="eSplit">${S.people.map(p=>`<button type="button" data-v="${esc(p.id)}" aria-pressed="${e.split.includes(p.id)}">${esc(p.name)}</button>`).join("")}</div></div>
+    <div class="f" id="eSetWrap"><span class="lab">Paid back?</span><div class="pick" id="eSettled"><button type="button" data-v="open" aria-pressed="${!e.settled}">Not yet</button><button type="button" data-v="settled" aria-pressed="${!!e.settled}">✅ Settled</button></div><span class="hint">Settled = everyone has paid the payer back, so it drops out of Who owes who. Each person's share still counts in their budget.</span></div>
     <div class="grid2" id="eFx"><div class="f"><label for="eRate">Rate (RM per ¥100)</label><input id="eRate" inputmode="decimal" value="${esc(e.rate100)}" placeholder="e.g. 2.95"><span class="hint" id="eRateHint"></span></div>
       <div class="f" id="eBankWrap"><label for="eBank">Bank charged (RM)</label><input id="eBank" inputmode="decimal" value="${esc(e.bank||"")}" placeholder="Fill in later"><span class="hint">From your bank app.</span></div></div>
     <div class="hint">Only the people in the split, whoever paid and the Owner can see this.</div>
@@ -1875,18 +1878,20 @@ function expenseSheet(id,focusBank){
     const upd=()=>{
       const mode=val("#eTreat")[0]||"split", treat=mode==="treat", each=mode==="each";
       $("#eSplitLab",p).textContent=treat?"Who it's for":"Split between"; $("#ePaidWrap",p).hidden=each;
+      const others=val("#eSplit").some(x=>x!==$("#ePaid",p).value); $("#eSetWrap",p).hidden=treat||each||!others;
+      const settled=!treat&&!each&&others&&val("#eSettled")[0]==="settled";
       const cur=val("#eCur")[0]||"JPY"; $("#eFx",p).hidden=cur==="MYR"; $("#eAmtLab",p).textContent=cur==="MYR"?"Amount (RM)":"Amount (¥)";
       const payer=pname($("#ePaid",p).value);
-      if(cur==="MYR"){ const a=num($("#eYen",p).value), sp=val("#eSplit").length||1; $("#ePrev",p).innerHTML=a?`${rm(a)} charged in ringgit, no conversion<br><span class="muted">${treat?`${esc(payer)}'s treat: all of it counts as ${esc(payer)}'s spending, nobody owes anything`:each?`${rm(a/sp)} each, everyone paid their own part, nobody owes anything`:`${rm(a/sp)} each for ${sp} ${sp>1?"people":"person"}`}</span>`:`<span class="muted">Enter the ringgit amount, e.g. a hotel or ticket you booked online</span>`; return; }
+      if(cur==="MYR"){ const a=num($("#eYen",p).value), sp=val("#eSplit").length||1; $("#ePrev",p).innerHTML=a?`${rm(a)} charged in ringgit, no conversion<br><span class="muted">${treat?`${esc(payer)}'s treat: all of it counts as ${esc(payer)}'s spending, nobody owes anything`:each?`${rm(a/sp)} each, everyone paid their own part, nobody owes anything`:`${rm(a/sp)} each for ${sp} ${sp>1?"people":"person"}${settled?", settled, nobody owes anything":""}`}</span>`:`<span class="muted">Enter the ringgit amount, e.g. a hotel or ticket you booked online</span>`; return; }
       const y=num($("#eYen",p).value), r=num($("#eRate",p).value), b=num($("#eBank",p).value), card=val("#eMeth")[0]==="card";
       $("#eBankWrap",p).hidden=!card;
       const ev=r?y*r/100:null; const sp=val("#eSplit").length||1;
-      $("#ePrev",p).innerHTML= y? `${yen(y)} ${ev!=null?`≈ <strong>${rm(ev)}</strong> at the day's rate`:"(no rate yet)"}${card&&b&&ev?` · bank ${rm(b)} <span class="${b>ev?"neg":"pos"}">(${b>ev?"+":""}${((b-ev)/ev*100).toFixed(1)}%)</span>`:""}<br><span class="muted">${treat?`${esc(payer)}'s treat: all of it counts as ${esc(payer)}'s spending, nobody owes anything`:each?`${rm((card&&b?b:(ev||0))/sp)} each, everyone paid their own part, nobody owes anything`:`${rm((card&&b?b:(ev||0))/sp)} each for ${sp} ${sp>1?"people":"person"}`}</span>`:`<span class="muted">Enter the yen amount to see the ringgit.</span>`;
+      $("#ePrev",p).innerHTML= y? `${yen(y)} ${ev!=null?`≈ <strong>${rm(ev)}</strong> at the day's rate`:"(no rate yet)"}${card&&b&&ev?` · bank ${rm(b)} <span class="${b>ev?"neg":"pos"}">(${b>ev?"+":""}${((b-ev)/ev*100).toFixed(1)}%)</span>`:""}<br><span class="muted">${treat?`${esc(payer)}'s treat: all of it counts as ${esc(payer)}'s spending, nobody owes anything`:each?`${rm((card&&b?b:(ev||0))/sp)} each, everyone paid their own part, nobody owes anything`:`${rm((card&&b?b:(ev||0))/sp)} each for ${sp} ${sp>1?"people":"person"}${settled?", settled, nobody owes anything":""}`}</span>`:`<span class="muted">Enter the yen amount to see the ringgit.</span>`;
     };
     const syncRate=()=>{ const d=$("#eDate",p).value; const rr=rateFor(d); const h=$("#eRateHint",p);
       if(!rateTouched&&rr) $("#eRate",p).value=rr.rate100;
       h.textContent=rr?(rr.exact?"Saved rate for this day":"Using "+fmtDate(rr.date)+" rate"):"No rate saved yet"; upd(); };
-    pick("#eCat"); pick("#eMeth"); pick("#eSplit",true); pick("#eCur"); pick("#eTreat");
+    pick("#eCat"); pick("#eMeth"); pick("#eSplit",true); pick("#eCur"); pick("#eTreat"); pick("#eSettled");
     ["#eYen","#eBank"].forEach(s=>$(s,p).addEventListener("input",upd));
     $("#ePaid",p).addEventListener("change",upd);
     $("#eRate",p).addEventListener("input",()=>{rateTouched=true;upd()});
@@ -1897,7 +1902,7 @@ function expenseSheet(id,focusBank){
       const cur=val("#eCur")[0]||"JPY"; const y=num($("#eYen",p).value); if(!y){toast(cur==="MYR"?"Enter the amount in ringgit":"Enter the amount in yen");return}
       const split=val("#eSplit"); if(!split.length){toast("Pick at least one person to split with");return}
       const date=$("#eDate",p).value||todayJST(); const r=num($("#eRate",p).value); const method=val("#eMeth")[0]||"card";
-      const base={title:$("#eTitle",p).value.trim(),date,cat:val("#eCat")[0]||"Other",paidBy:val("#eTreat")[0]==="each"?(split.includes((myPerson()||{}).id)?myPerson().id:split[0]):$("#ePaid",p).value,split,method,treat:val("#eTreat")[0]==="treat",each:val("#eTreat")[0]==="each",createdAt:e.createdAt||Date.now(),by:e.by||S.myId};
+      const base={title:$("#eTitle",p).value.trim(),date,cat:val("#eCat")[0]||"Other",paidBy:val("#eTreat")[0]==="each"?(split.includes((myPerson()||{}).id)?myPerson().id:split[0]):$("#ePaid",p).value,split,method,treat:val("#eTreat")[0]==="treat",each:val("#eTreat")[0]==="each",settled:!$("#eSetWrap",p).hidden&&val("#eSettled")[0]==="settled",createdAt:e.createdAt||Date.now(),by:e.by||S.myId};
       const doc=cur==="MYR"?{...base,cur:"MYR",rm:Math.round(y*100)/100,yen:null,rate100:null,bank:null}:{...base,cur:"JPY",yen:Math.round(y),rate100:r||null,bank:method==="card"?(num($("#eBank",p).value)||null):null};
       const ok=await write(async()=>{
         if(id) await S.db.doc("expenses/"+id).set(doc); else await S.db.collection("expenses").add(doc);
