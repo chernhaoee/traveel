@@ -775,6 +775,19 @@ async function fetchLiveRate(){ // live market rate first; the daily ones lag by
   try{ const j=await get("https://api.frankfurter.app/latest?from=JPY&to=MYR"); const v=j&&j.rates&&j.rates.MYR; if(ok(v)) return {rate100:v*100,source:"ECB via Frankfurter (daily, "+j.date+")",date:j.date}; }catch(e){}
   return null;
 }
+async function refreshRate(btn){ // one tap: fetch the live rate and save it as today's
+  const d=todayJST(), old=(S.rates[d]||{}).rate100;
+  if(btn){ btn.disabled=true; btn.textContent="↻ …"; }
+  const lr=await fetchLiveRate();
+  if(btn){ btn.disabled=false; btn.textContent="↻ Refresh"; }
+  if(!lr||lr.date!==d){ toast("Couldn't get today's rate. Tap Change to type it in."); return; }
+  const r=Math.round(lr.rate100*10000)/10000;
+  await write(async()=>{
+    await S.db.doc("rates/"+d).set({rate100:r,source:"Auto: "+lr.source+" · mid-market, before bank fees",auto:true,setAt:Date.now()});
+    // spending today that used the old day rate (not a rate typed for that one item) follows the new one
+    for(const e of S.expenses.filter(x=>x.date===d&&!isRM(x)&&(x.rate100==null||x.rate100===old)&&x.rate100!==r)) await S.db.doc("expenses/"+e.id).update({rate100:r});
+  },`Rate updated: RM ${r.toFixed(3)} per ¥100`,["Refreshed rate",fmtDate(d)+": RM "+r.toFixed(3)+" per ¥100 ("+lr.source+")"]);
+}
 const AUTO_EVERY=3*60*60*1000; // refresh today's auto rate every 3h while the app is open (never overwrites a rate someone typed)
 const autoStale = t => { const r=S.rates[t]; return !r || (r.auto && Date.now()-(r.setAt||0)>AUTO_EVERY); };
 function rateFor(date){
@@ -1379,7 +1392,7 @@ function viewSpend(){
   <div class="card section">
     <div class="row"><h3>Exchange rate</h3><div class="spacer"></div><input type="date" id="rateDate" value="${esc(date)}" aria-label="Rate date" style="border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--surface)"></div>
     <div>${r?`<span class="big num" style="font-size:22px">RM ${Number(r.rate100).toFixed(3)}</span> <span class="muted">per ¥100</span><div class="small muted">${r.exact?esc(r.source||""):`No rate for ${esc(fmtDate(date))} yet, using ${esc(fmtDate(r.date))}`}${r.exact&&r.source?" · ":""}${r.exact?`≈ ¥${(100/r.rate100).toFixed(1)} per RM 1`:""}</div>`:`<span class="muted">No rate saved yet. Look it up, then save it once for the day.</span>`}</div>
-    <div class="row"><a class="btn small plain" href="https://www.google.com/search?q=100+JPY+to+MYR" target="_blank" rel="noopener">Google rate ↗</a><a class="btn small plain" href="https://wise.com/gb/currency-converter/jpy-to-myr-rate?amount=100" target="_blank" rel="noopener">Wise rate ↗</a>${W()?`<div class="spacer"></div><button class="btn small" data-act="editRate">${r&&r.exact?"Change":"Save rate"}</button>`:""}</div>
+    <div class="row"><a class="btn small plain" href="https://www.google.com/search?q=100+JPY+to+MYR" target="_blank" rel="noopener">Google ↗</a><a class="btn small plain" href="https://wise.com/gb/currency-converter/jpy-to-myr-rate?amount=100" target="_blank" rel="noopener">Wise ↗</a>${W()?`<div class="spacer"></div>${date===todayJST()?`<button class="btn small plain" data-act="refreshRate" aria-label="Refresh today's rate">↻ Refresh</button>`:""}<button class="btn small" data-act="editRate">${r&&r.exact?"Change":"Save rate"}</button>`:""}</div>
   </div>
   <div class="section">
     <div class="row"><h3>Who owes who</h3><div class="spacer"></div>${W()&&S.people.length&&myPerson()?`<button class="btn small" data-act="settleUp">Settle up</button>`:""}</div>
@@ -2166,6 +2179,7 @@ document.addEventListener("click",async ev=>{
     case "search": searchSheet(); break;
     case "whatsNew": whatsNewSheet(); break;
     case "settleUp": settleSheet(); break;
+    case "refreshRate": refreshRate(a); break;
     case "dayMap": { const d=S.days.find(x=>x.id===S.dayId); if(d) dayMapSheet(d); break; }
     case "dayRoute": { const d=S.days.find(x=>x.id===S.dayId); if(d) routeSheet(fmtDate(d.date)+" route",dayRoute(d),"Stops with a Google Maps search, in the order of the plan. Stops without one are skipped."+(W()?" Add or fix one by tapping the stop.":"")); break; }
     case "tripRoute": { let f=$("#rFrom").value, t=$("#rTo").value; if(f>t) [f,t]=[t,f]; const pts=tripRoute(f,t);
