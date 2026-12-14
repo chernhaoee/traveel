@@ -655,7 +655,7 @@ async function write(fn,okMsg,log){
 
 /* ---------- theme ---------- */
 /* ---------- background animation ---------- */
-const FX_LIST=[["off","Off"],["sakura","🌸 Sakura"],["daruma","Daruma"],["snow","❄️ Snow"],["leaves","🍁 Autumn leaves"],["aurora","🌌 Northern lights"],["milky","✨ Milky Way"],["puffin","Puffins"]];
+const FX_LIST=[["off","Off"],["sakura","🌸 Sakura"],["daruma","Daruma"],["snow","❄️ Snow"],["leaves","🍁 Autumn leaves"],["aurora","🌌 Northern lights"],["puffin","Puffins"]];
 const fxDefault=()=>T.cur==="JPY"?"sakura":T.cur==="ISK"?"aurora":"snow";
 const fxPick=()=>{ const v=ls.get(tkey("fx"),""); if(v==="weather") return "sakura"; if(v&&FX_LIST.some(x=>x[0]===v)) return v; return (window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches)?"off":fxDefault(); };
 const fxKind=()=>fxPick();
@@ -725,7 +725,7 @@ void main(){
   function clear(){ gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); }
   return {size,draw,clear};
 }
-const FX={kind:"off",parts:[],raf:0,w:0,h:0,dpr:1,last:0,mw:null};
+const FX={kind:"off",parts:[],raf:0,w:0,h:0,dpr:1,last:0};
 function fxResize(){ const c=$("#fx"); if(!c) return; FX.dpr=Math.min(2,window.devicePixelRatio||1); FX.w=innerWidth; FX.h=innerHeight; c.width=FX.w*FX.dpr; c.height=FX.h*FX.dpr; if(FX.gl&&FX.kind==="aurora") FX.gl.size(); }
 function fxNew(top){
   const k=FX.kind, r=Math.random, S2=fxSprites(), pick=a=>a[Math.floor(r()*a.length)];
@@ -847,47 +847,6 @@ function fxShoot(g,t,dt,dark,full){ const W=FX.w,H=FX.h, r=Math.random;
     g.fillStyle=`rgba(${c},${fade})`; g.beginPath(); g.arc(s.x,s.y,1.6,0,6.283); g.fill();
     if(dark){ g.globalAlpha=fade*.35; g.beginPath(); g.arc(s.x,s.y,5,0,6.283); g.fill(); } }
   g.globalAlpha=1; }
-function fxMilkyTex(dark){ // paint the band of the Milky Way once, at low resolution; it is soft so it scales up cleanly
-  const sw=Math.max(FX.w,screen.width||0), sh=Math.max(FX.h,screen.height||0), D=Math.ceil(Math.hypot(sw,sh)*1.05/50)*50, sc=.4, n=Math.round(D*sc); // sized to the screen so the browser bar hiding does not repaint it
-  const key=n+":"+dark; if(FX.mw&&FX.mw.key===key) return FX.mw;
-  const h=(x,y)=>{ const v=Math.sin(x*127.1+y*311.7)*43758.5453; return v-Math.floor(v); };
-  const vn=(x,y)=>{ const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy,ux=fx*fx*(3-2*fx),uy=fy*fy*(3-2*fy);
-    const a=h(ix,iy),b=h(ix+1,iy),c=h(ix,iy+1),d=h(ix+1,iy+1); return a+(b-a)*ux+(c-a)*uy+(a-b-c+d)*ux*uy; };
-  const fbm=(x,y,o)=>{ let s=0,a=.5; for(let i=0;i<o;i++){ s+=a*vn(x,y); x=x*2.03+1.7; y=y*2.03+9.2; a*=.5; } return s; };
-  const c=document.createElement("canvas"); c.width=c.height=n; const g=c.getContext("2d"), im=g.createImageData(n,n), px=im.data;
-  const ca=Math.cos(-.62), sa=Math.sin(-.62);
-  for(let j=0;j<n;j++) for(let i=0;i<n;i++){
-    const x=i/n*2-1, y=j/n*2-1, u=x*ca-y*sa, v=x*sa+y*ca;            // u runs along the band, v across it
-    const wob=.07*(fbm(u*1.6,3.3,3)-.5), d=v-wob;
-    const width=.085+.05*fbm(u*2.2,7.1,3);
-    let glow=Math.exp(-d*d/(2*width*width))*(.45+.75*fbm(u*3+11,v*3+4,5));
-    glow+=.45*Math.exp(-((u-.12)*(u-.12)/.05+d*d/.012));               // brighter core
-    glow+=.18*Math.exp(-d*d/.09);                                       // faint wide haze
-    const lane=Math.max(0,fbm(u*5+20,v*11+2,5)-.38)*2.8*Math.exp(-(d+.01)*(d+.01)/.006); // dark dust lanes through the middle
-    glow*=Math.max(0,1-lane);
-    const warm=Math.min(1,Math.exp(-((u-.12)*(u-.12)/.09+d*d/.02))*1.4);
-    const pink=Math.max(0,fbm(u*6+5,v*6+8,3)-.62)*3*Math.exp(-d*d/.02);
-    const k=(j*n+i)*4, a=Math.min(1,glow);
-    if(dark){ px[k]=175+60*warm+40*pink; px[k+1]=185+35*warm-20*pink; px[k+2]=255-45*warm; px[k+3]=255*Math.min(1,a*.42); }
-    else    { px[k]=95+40*pink; px[k+1]=95; px[k+2]=170-40*warm; px[k+3]=255*Math.min(1,a*.3); }
-  }
-  g.putImageData(im,0,0);
-  const r=Math.random, stars=[];
-  for(let i=0;i<Math.round(Math.min(420,FX.w*FX.h/1100));i++){ // more stars crowd into the band
-    const inBand=r()<.65, u=r()*2-1, v=inBand?(r()+r()+r()-1.5)*.16:(r()*2-1);
-    stars.push({x:(u*Math.cos(.62)-v*Math.sin(.62))*D/2, y:(u*Math.sin(.62)+v*Math.cos(.62))*D/2, s:r()<.06?1.2+r()*.8:.35+r()*.6, tw:r()*6.28, sp:.5+r()*1.6, warm:r()<.2});
-  }
-  return FX.mw={key,c,D,stars};
-}
-function fxMilky(g,t,dt,dark){
-  const M=fxMilkyTex(dark), W=FX.w,H=FX.h;
-  g.save(); g.translate(W/2,H*.42); g.rotate(t/1000*.0035);   // the whole sky turns very slowly
-  g.globalAlpha=1; g.imageSmoothingQuality="high"; g.drawImage(M.c,-M.D/2,-M.D/2,M.D,M.D);
-  for(const st of M.stars){ st.tw+=.02*st.sp*dt; const a=.3+.7*(.5+.5*Math.sin(st.tw));
-    g.globalAlpha=dark?a:a*.5; g.fillStyle=dark?(st.warm?"#ffe6c0":"#eef3ff"):(st.warm?"#7a5a30":"#3e4874");
-    if(st.s>1.15){ const z=st.s*2.4; g.beginPath(); g.moveTo(st.x,st.y-z); g.quadraticCurveTo(st.x,st.y,st.x+z,st.y); g.quadraticCurveTo(st.x,st.y,st.x,st.y+z); g.quadraticCurveTo(st.x,st.y,st.x-z,st.y); g.quadraticCurveTo(st.x,st.y,st.x,st.y-z); g.fill(); }
-    else { g.beginPath(); g.arc(st.x,st.y,st.s,0,6.283); g.fill(); } }
-  g.restore(); g.globalAlpha=1; fxShoot(g,t,dt,dark,true); }
 function fxAurora(g,t,dark){ // soft curtains of light across the top: a glowing band plus faint vertical rays, fading downward
   const W=FX.w, H=FX.h;
   if(dark){ for(const st of FX.stars){ st.tw+=.03; g.globalAlpha=.2+.2*Math.sin(st.tw); g.fillStyle="#fff"; g.beginPath(); g.arc(st.x*W,st.y*H,st.s,0,6.28); g.fill(); } }
@@ -913,7 +872,6 @@ function fxFrame(t){
   const dark=document.documentElement.dataset.theme==="dark"||(document.documentElement.dataset.theme!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);
   g.setTransform(FX.dpr,0,0,FX.dpr,0,0); g.clearRect(0,0,FX.w,FX.h);
   g.globalAlpha=dark?.4:.5;
-  if(FX.kind==="milky"){ fxMilky(g,t,dt,dark); FX.raf=requestAnimationFrame(fxFrame); return; }
   if(FX.kind==="aurora"&&FX.gl){ FX.raf=requestAnimationFrame(fxFrame);
     if(t-FX.glLast<40) return; FX.glLast=t; // light moves slowly, ~25fps is smooth and easy on the battery
     FX.gl.draw(t,dark); g.globalAlpha=1; if(dark) fxSky(g,t,dt*2.4,dark,false); return; }
@@ -946,7 +904,6 @@ function fxStart(){
   FX.shoot=[]; FX.nextShoot=0;
   if(FX.kind==="aurora"){ const r=Math.random, sky=FX.kind==="aurora"?.55:1;
     FX.sky=Array.from({length:Math.round(Math.min(220,FX.w*FX.h/(FX.kind==="aurora"?5200:3200)))},()=>{ const y=Math.pow(r(),1.4)*sky; return {x:r(),y,s:r()<.08?1.3+r()*.9:.45+r()*.75,tw:r()*6.28,sp:.6+r()*1.8,warm:r()<.15}; }); }
-  if(FX.kind==="milky"){ FX.raf=requestAnimationFrame(fxFrame); return; }
   if(FX.kind==="aurora"&&FX.gl===undefined){ try{ FX.gl=makeAurora(glc); }catch(e){ FX.gl=null; } }
   if(FX.kind==="aurora"&&FX.gl){ FX.gl.size(); FX.glLast=0; FX.raf=requestAnimationFrame(fxFrame); return; }
   if(FX.kind==="aurora"){ const r=Math.random; // no WebGL: simple 2D curtains instead
