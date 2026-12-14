@@ -95,7 +95,7 @@ header.top .wrap{display:flex;align-items:center;gap:12px;padding-block:12px}
 .mvp .btn.primary{background:#f3c969;color:#1b1530}
 @keyframes awIn{to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.mvp .aw{animation:none;opacity:1;transform:none}}
-#fx,#fxgl{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}#fxgl{display:none;filter:blur(1px);opacity:.85}
+#fx,#fxgl{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}#fxgl{display:none;opacity:.85}
 main{position:relative;z-index:1;padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 main .wrap{padding-block:16px;display:flex;flex-direction:column;gap:18px}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -713,16 +713,38 @@ void main(){
  }
 }`;
   const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o));return o;};
-  let pr; try{ pr=gl.createProgram(); gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS)); gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS)); gl.linkProgram(pr); if(!gl.getProgramParameter(pr,gl.LINK_STATUS)) return null; }catch(e){ return null; }
-  gl.useProgram(pr);
+  const prog=(fs)=>{ const p=gl.createProgram(); gl.attachShader(p,sh(gl.VERTEX_SHADER,VS)); gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs)); gl.linkProgram(p); if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error("link"); return p; };
+  // second pass: blur the small picture up to screen size, which removes the blocky pixels and the grain
+  const BS=`precision mediump float; uniform sampler2D S; uniform vec2 TX; uniform vec2 O;
+void main(){ vec2 uv=gl_FragCoord.xy/O; vec2 d=TX*1.25; vec4 c=texture2D(S,uv)*.25;
+ c+=(texture2D(S,uv+vec2(d.x,0.))+texture2D(S,uv-vec2(d.x,0.))+texture2D(S,uv+vec2(0.,d.y))+texture2D(S,uv-vec2(0.,d.y)))*.125;
+ c+=(texture2D(S,uv+d)+texture2D(S,uv-d)+texture2D(S,uv+vec2(d.x,-d.y))+texture2D(S,uv+vec2(-d.x,d.y)))*.0625;
+ gl_FragColor=c; }`;
+  let pr,pb; try{ pr=prog(FS); pb=prog(BS); }catch(e){ return null; }
   const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
-  const loc=gl.getAttribLocation(pr,"p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  for(const p of [pr,pb]){ const loc=gl.getAttribLocation(p,"p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0); }
   const U=n=>gl.getUniformLocation(pr,n), uR=U("R"),uT=U("T"),uD=U("D"),uK=U("K"),uY=U("Y"),uF=U("F");
+  const uS=gl.getUniformLocation(pb,"S"), uTX=gl.getUniformLocation(pb,"TX"), uO=gl.getUniformLocation(pb,"O");
+  const tex=gl.createTexture(), fbo=gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D,tex);
+  for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v);
   const P={K:4.6,Y:-.75,F:1.7};
   const t0=-Math.random()*120000;
-  function size(){ const sc=Math.min(.45,400/Math.max(1,innerWidth)); const w=Math.round(innerWidth*sc), h=Math.round(innerHeight*sc); if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;} gl.viewport(0,0,w,h); }
-  function draw(now,dark){ gl.uniform2f(uR,canvas.width,canvas.height); gl.uniform1f(uT,(now-t0)/1000*.9); gl.uniform1f(uD,dark?1:0); gl.uniform1f(uK,P.K); gl.uniform1f(uY,P.Y); gl.uniform1f(uF,P.F); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES,0,3); }
-  function clear(){ gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); }
+  let lw=0,lh=0;
+  function size(){ // the light itself is worked out on a small picture (same as before); the screen copy is at normal size
+    const sc=Math.min(.45,400/Math.max(1,innerWidth)); const w=Math.round(innerWidth*sc), h=Math.round(innerHeight*sc);
+    if(w!==lw||h!==lh){ lw=w; lh=h; gl.bindTexture(gl.TEXTURE_2D,tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0); gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
+    const os=Math.min(1,900/Math.max(1,innerWidth)); const ow=Math.round(innerWidth*Math.max(os,.5)), oh=Math.round(innerHeight*Math.max(os,.5));
+    if(canvas.width!==ow||canvas.height!==oh){ canvas.width=ow; canvas.height=oh; } }
+  function draw(now,dark){
+    gl.useProgram(pr); gl.bindFramebuffer(gl.FRAMEBUFFER,fbo); gl.viewport(0,0,lw,lh);
+    gl.uniform2f(uR,lw,lh); gl.uniform1f(uT,(now-t0)/1000*.9); gl.uniform1f(uD,dark?1:0); gl.uniform1f(uK,P.K); gl.uniform1f(uY,P.Y); gl.uniform1f(uF,P.F);
+    gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.useProgram(pb); gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,canvas.width,canvas.height);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,tex); gl.uniform1i(uS,0); gl.uniform2f(uTX,1/lw,1/lh); gl.uniform2f(uO,canvas.width,canvas.height);
+    gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES,0,3); }
+  function clear(){ gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); }
   return {size,draw,clear};
 }
 const FX={kind:"off",parts:[],raf:0,w:0,h:0,dpr:1,last:0};
