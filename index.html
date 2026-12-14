@@ -1248,7 +1248,7 @@ function pickJSON(){
 /* ---------- export / import (Owner) ---------- */
 const XCOLS=["meta","days","notes","tasks","people","shopping","expenses","rates"];
 const stable=v=>JSON.stringify(v,(k,x)=>x&&typeof x==="object"&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,kk)=>(o[kk]=x[kk],o),{}):x);
-async function readAll(cols){ const out={}; for(const c of cols){ const sn=await getDocs(collection(fs,TP+c)); out[c]={}; sn.docs.forEach(d=>out[c][d.id]=d.data()); } return out; }
+async function readAll(cols){ const out={}; await Promise.all(cols.map(async c=>{ let sn; try{ sn=await getDocs(collection(fs,TP+c)); }catch(e){ e.where=c; throw e; } out[c]={}; sn.docs.forEach(d=>out[c][d.id]=d.data()); })); return cols.reduce((o,c)=>(o[c]=out[c],o),{}); } // all at once (faster), and say which part failed
 async function exportTrip(){
   try{
     const data=await readAll(XCOLS);
@@ -1256,11 +1256,13 @@ async function exportTrip(){
     const blob=new Blob([JSON.stringify(out,null,1)],{type:"application/json"});
     const d=new Date(), stamp=`${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}-${String(d.getHours()).padStart(2,"0")}${String(d.getMinutes()).padStart(2,"0")}`;
     const file=new File([blob],`traveel-export-${stamp}.json`,{type:"application/json"});
-    if(navigator.canShare&&navigator.canShare({files:[file]})&&/Android|iPhone|iPad/i.test(navigator.userAgent)){ try{ await navigator.share({files:[file],title:"Traveel export"}); }catch(e){ if(e.name!=="AbortError") throw e; } }
-    else { const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=file.name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
+    const download=()=>{ const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=file.name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); };
+    // Phones block the share sheet if reading the trip took too long after the tap ("Permission denied"): save the file instead
+    if(navigator.canShare&&navigator.canShare({files:[file]})&&/Android|iPhone|iPad/i.test(navigator.userAgent)){ try{ await navigator.share({files:[file],title:"Traveel export"}); }catch(e){ if(e.name==="AbortError"){} else download(); } }
+    else download();
     write(async()=>{},null,["Exported the trip",Object.values(data).reduce((n,c)=>n+Object.keys(c).length,0)+" items"]);
     toast("Exported");
-  }catch(e){ toast("Couldn't export: "+(e.code||e.message||"try again")); }
+  }catch(e){ toast("Couldn't export"+(e.where?" ("+e.where+")":"")+": "+(e.code||e.message||"try again")); }
 }
 async function importUpdate(){
   let file; try{ file=await pickJSON(); }catch(e){ toast("Pick an exported .json file"); return; }
