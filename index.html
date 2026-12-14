@@ -381,6 +381,10 @@ function routeSheet(title,pts,hint){
     ${parts.map((g,k)=>`<a class="btn ${k?"plain":"primary"}" href="${esc(routeUrl(g.map(p=>p.q)))}" target="_blank" rel="noopener">Open in Google Maps${parts.length>1?` (part ${k+1}: ${g[0].label.slice(0,18)} → ${g[g.length-1].label.slice(0,18)})`:""} ↗</a>`).join("")}`);
 }
 const mapUrl = q => "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(q);
+// Google Maps finds the exact building from a Japanese address written the Japanese way (新町2丁目17-5);
+// the English form, or one with the postal code, often only lands on the neighbourhood
+const addrMapQ = a => { const ja=String(a.ja||"").replace(/^〒?\s*\d{3}-?\d{4}\s*/,"").trim().replace(/(\D)(\d+)[-‐－ー](\d+)[-‐－ー](\d+)$/,"$1$2丁目$3-$4"); return ja||a.en||""; };
+const stayAddr = h => h&&(S.meta.addresses||[]).find(a=>a.match&&String(h).includes(a.match));
 // ---- Day map: numbered stops with icons, joined in plan order. Places are found with OpenStreetMap (Nominatim),
 // remembered on this device, and saved onto the stop for everyone when a planner opens the map.
 const STOP_ICONS=[[/disney/i,"🏰"],[/aquarium|kaiyukan/i,"🐋"],[/castle/i,"🏯"],[/onsen|spa world|\bbath\b/i,"♨️"],[/sky building|skytree|tower|observ|harukas|government building/i,"🏙️"],
@@ -1499,7 +1503,7 @@ function viewPlan(){
       return `<div class="wxline"><span class="wxbig">${w.icon}</span><span><strong>${esc(w.label)}</strong> · ${Math.round(w.hi)}° / ${Math.round(w.lo)}° · rain ${w.rain??"–"}%${w.wind>=30?" · windy":""} <span class="small muted">${esc(city)}</span></span></div>
         ${(w.rain>=60||w.kind==="rain"||w.kind==="storm")?`<div class="hint" style="margin:6px 0 0">☔ Rain likely, so bring an umbrella.${out.length?` Outdoor today: ${esc(out.slice(0,4).join(", "))}${out.length>4?"…":""}. Consider swapping with a drier day.`:""}</div>`:""}
         ${w.kind==="snow"?`<div class="hint" style="margin:6px 0 0">🌨 Snow possible: grippy shoes, and check trains and buses before heading out.</div>`:""}`; })()}
-    <div class="row"><span class="chip">${esc(d.city||"")}</span>${vis.length?`<span class="chip soft">🔒 Only ${esc(vis.map(pname).join(", "))}</span>`:""}${S.isOwner?`<button class="linkchip" style="background:none;cursor:pointer" data-act="dayVis">Who can see</button>`:""}${d.hotel?`<a class="linkchip" href="${esc(mapUrl(d.hotel))}" target="_blank" rel="noopener">Stay: ${esc(d.hotel.length>38?d.hotel.slice(0,36)+"…":d.hotel)} ↗</a>`:""}</div>
+    <div class="row"><span class="chip">${esc(d.city||"")}</span>${vis.length?`<span class="chip soft">🔒 Only ${esc(vis.map(pname).join(", "))}</span>`:""}${S.isOwner?`<button class="linkchip" style="background:none;cursor:pointer" data-act="dayVis">Who can see</button>`:""}${d.hotel?`<a class="linkchip" href="${esc(mapUrl(stayAddr(d.hotel)?addrMapQ(stayAddr(d.hotel)):d.hotel))}" target="_blank" rel="noopener">Stay: ${esc(d.hotel.length>38?d.hotel.slice(0,36)+"…":d.hotel)} ↗</a>`:""}</div>
   </div>
   ${(()=>{ const n=mapStops(d).filter(x=>!x.home).length, g=dayRoute(d).length; return n>=1?`<div class="row"><button class="btn small plain" data-act="dayMap">🗺 Map · ${n} stops</button>${g>=2?`<button class="btn small plain" data-act="dayRoute">Google Maps route ↗</button>`:""}</div>`:""; })()}
   ${(ad||tix.length||W())?`<div class="row">${ad?`<button class="btn small plain" data-addr="${esc(ad.id)}">🚕 Show hotel address</button>`:W()?`<button class="btn small plain" data-act="newAddr">🏨 Add hotel address</button>`:""}${tix.map(w=>`<button class="btn small plain" data-wallet="${esc(w.id)}">🎫 ${esc(w.title)}</button>`).join("")}</div>`:""}
@@ -2013,7 +2017,7 @@ function addrSheet(id){
     <div style="font-size:30px;line-height:1.35;font-weight:700;letter-spacing:.02em;font-family:'Hiragino Sans','Noto Sans JP','Yu Gothic',sans-serif">${esc(a.ja)}</div>
     <div class="muted">${esc(a.en)}</div>
     ${a.tel?`<div class="small">Tel: <span class="num" style="user-select:all">${esc(a.tel)}</span></div>`:""}
-    <a class="btn plain" href="${esc(mapUrl(a.en||a.ja))}" target="_blank" rel="noopener">Open in Google Maps ↗</a>
+    <a class="btn plain" href="${esc(mapUrl(addrMapQ(a)))}" target="_blank" rel="noopener">Open in Google Maps ↗</a>
     ${W()?`<button class="btn small plain" id="aEdit" style="align-self:flex-start">Edit address</button>`:""}`,p=>{ const e=$("#aEdit",p); if(e) e.onclick=()=>addrEditSheet(a.id); });
 }
 function addrNewSheet(){ // a day with no address card yet: make one, matched on this day's Stay
