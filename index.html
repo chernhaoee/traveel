@@ -277,11 +277,12 @@ ol.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;f
 .empty{border:1px dashed var(--line);border-radius:var(--r);padding:18px;text-align:center;color:var(--muted);font-size:14px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom,0px));z-index:60;background:var(--fg);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:13.5px;font-weight:600;max-width:calc(100% - 32px)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.brand.tsw{all:unset;cursor:pointer;display:block;min-width:0}.brand.tsw:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:8px}.tswc{font-size:.6em;margin-left:6px;opacity:.55;vertical-align:middle}
 </style>
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <div class="brand"><h1 id="tripName">Traveel</h1><p id="tripSub"></p></div>
+  <div class="brand tsw" role="button" tabindex="0" data-trips aria-label="Switch trip"><h1><span id="tripName">Traveel</span><span class="tswc" aria-hidden="true">▾</span></h1><p id="tripSub"></p></div>
   <button class="chip" id="roleChip" type="button" title="Your account" style="cursor:pointer;font:inherit">Loading</button>
 </div></header>
 
@@ -326,7 +327,7 @@ function mkDb(){
   });
   const dref=p=>({ set:d=>setDoc(doc(fs,p),d), update:d=>updateDoc(doc(fs,p),d), delete:()=>deleteDoc(doc(fs,p)),
     get:async()=>{ const sn=await getDoc(doc(fs,p)); return {id:sn.id,exists:sn.exists(),data:()=>sn.data()}; } });
-  return { collection:p=>q(p), doc:dref };
+  return { collection:p=>q(TP+p), doc:p=>dref(TP+p) };
 }
 
 const CATS = ["Food","Transport","Shopping","Tickets","Stay","Other"];
@@ -338,6 +339,21 @@ const PRESETS = ["#e0475b","#e8833a","#2f9e6b","#2b7bd6","#7a5af0","#5f6b7a"];
 const S = {db:null,user:null,sample:null,canWrite:true,ready:false,
   days:[],notes:[],tasks:[],people:[],expenses:[],rates:{},meta:{},wallet:[],audit:[],members:[],claims:[],invites:[],fileCache:{},liveRate:null,authChecked:false,authUser:null,ownerUid:undefined,member:undefined,invite:null,inviteRole:undefined,importing:false,shopping:[],todoView:"todo",shopMine:false,names:{},assets:null,cv:"",
   tab:"plan",dayId:null,notesGroup:"Heads-up",hideDone:false,rateDate:null};
+/* ---------- trips ---------- */
+// The first trip (Japan) lives at the top of the database. Every other trip lives under trips/<id>/ with the same layout.
+const JAPAN={id:"japan",name:"Japan Trip 2026",cur:"JPY",sym:"¥",curName:"yen",dec:0,tz:"Asia/Tokyo",start:"2026-12-20",end:"2027-01-04",loaded:true};
+// [code, symbol, name, decimals, time zone, where]
+const CURRENCIES=[["JPY","¥","yen",0,"Asia/Tokyo","Japan"],["ISK","kr ","króna",0,"Atlantic/Reykjavik","Iceland"],["KRW","₩","won",0,"Asia/Seoul","South Korea"],["TWD","NT$","Taiwan dollar",0,"Asia/Taipei","Taiwan"],["THB","฿","baht",2,"Asia/Bangkok","Thailand"],["VND","₫","dong",0,"Asia/Ho_Chi_Minh","Vietnam"],["IDR","Rp","rupiah",0,"Asia/Jakarta","Indonesia"],["SGD","S$","Singapore dollar",2,"Asia/Singapore","Singapore"],["HKD","HK$","Hong Kong dollar",2,"Asia/Hong_Kong","Hong Kong"],["CNY","CN¥","yuan",2,"Asia/Shanghai","China"],["AUD","A$","Australian dollar",2,"Australia/Sydney","Australia"],["NZD","NZ$","NZ dollar",2,"Pacific/Auckland","New Zealand"],["EUR","€","euro",2,"Europe/Paris","Europe (euro)"],["GBP","£","pound",2,"Europe/London","United Kingdom"],["CHF","CHF ","Swiss franc",2,"Europe/Zurich","Switzerland"],["USD","US$","US dollar",2,"America/New_York","United States"]];
+let T={...JAPAN}, TP="";
+const CUR=()=>T.cur, CS=()=>T.sym, CST=()=>String(T.sym).trim(), CN=()=>T.curName, CNC=()=>T.curName[0].toUpperCase()+T.curName.slice(1);
+const tripPrefix=id=>!id||id==="japan"?"":"trips/"+id+"/";
+const tkey=k=>T.id==="japan"?k:k+":"+T.id; // phone-only settings that belong to one trip
+const rdoc=p=>doc(fs,p); // a path outside the open trip
+function setTrip(t){ T=t&&t.id&&t.id!=="japan"?{...JAPAN,name:"Trip",start:null,end:null,undated:false,loaded:false,...t}:{...JAPAN}; TP=tripPrefix(T.id); ls.set("trip",T.id); }
+const plainDate=iso=>iso?new Date(iso+"T00:00:00Z").toLocaleDateString("en-GB",{day:"numeric",month:"short",timeZone:"UTC"}):"";
+const tripSubOf=t=>t.undated?`${t.days||""} days · dates not set yet`:(t.start?plainDate(t.start)+" – "+plainDate(t.end):"");
+const tripLen=()=>T.start&&T.end?Math.round((Date.parse(T.end)-Date.parse(T.start))/864e5)+1:new Set(S.days.map(d=>d.date)).size;
+const tripEnd=()=>T.undated?"9999-12-31":(T.end||[...S.days.map(d=>d.date)].sort().pop()||"9999-12-31");
 
 /* ---------- helpers ---------- */
 const $ = (s,r=document)=>r.querySelector(s);
@@ -345,7 +361,7 @@ const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">
 const rich = s => esc(s).replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/(^|[^*])\*([^*]+?)\*/g,"$1<em>$2</em>");
 const plain = s => String(s??"").replace(/\*\*/g,"");
 const ls = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-const yen = n => "¥"+Math.round(n||0).toLocaleString("en-US");
+const yen = n => T.sym+(T.dec?Math.round((n||0)*100)/100:Math.round(n||0)).toLocaleString("en-US",{maximumFractionDigits:T.dec||0}); // the trip's own currency
 const rm = n => (n<0?"−":"")+"RM "+Math.abs(n||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 // Route through several places in Google Maps, in order. Google takes up to 10 places per link.
 const routeUrl = qs => "https://www.google.com/maps/dir/"+qs.map(q=>encodeURIComponent(q)).join("/");
@@ -409,7 +425,7 @@ function searchSheet(){
 }
 // ---- What's changed since you last looked. Each phone keeps a snapshot of what it last saw and compares. ----
 const WN={cache:null,refs:null};
-const wnKey=()=>"seen1:"+(S.myId||"anon");
+const wnKey=()=>tkey("seen1:"+(S.myId||"anon"));
 const hsh=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return (h>>>0).toString(36)};
 const WN_ITEM=["time","title","note","map","star","for","photoSpot"];
 function wnSnap(){ const m={};
@@ -484,7 +500,7 @@ function settleSheet(){
       const by=new Map(); sel.forEach(c=>{ if(!by.has(c.dataset.eid)) by.set(c.dataset.eid,new Set()); by.get(c.dataset.eid).add(c.dataset.pid); });
       const who=[...new Set(sel.map(c=>pname(c.dataset.pid)))].join(", ");
       const ok=await write(async()=>{ const ids=[...by.keys()]; for(let i=0;i<ids.length;i+=400){ const b=writeBatch(fs);
-          ids.slice(i,i+400).forEach(id=>{ const e=S.expenses.find(z=>z.id===id); if(e) b.update(doc(fs,"expenses/"+id),{settledBy:[...new Set([...(e.settledBy||[]),...by.get(id)])]}); });
+          ids.slice(i,i+400).forEach(id=>{ const e=S.expenses.find(z=>z.id===id); if(e) b.update(doc(fs,TP+"expenses/"+id),{settledBy:[...new Set([...(e.settledBy||[]),...by.get(id)])]}); });
           await b.commit(); } },"Settled",["Settled up",`${who} · ${rm(t)} (${sel.length} share${sel.length>1?"s":""} on ${by.size} item${by.size>1?"s":""})`]);
       if(ok) closeSheet(); };
   });
@@ -619,8 +635,9 @@ async function dayMapSheet(d){
     if(found.length) saveGeos(found,false);
   });
 }
-const todayJST = () => new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Tokyo"});
-const fmtDate = (iso,opt={weekday:"short",day:"numeric",month:"short"}) => { if(!iso) return ""; const [y,m,d]=iso.split("-").map(Number); return new Date(Date.UTC(y,m-1,d)).toLocaleDateString("en-GB",{...opt,timeZone:"UTC"}); };
+const todayJST = () => new Date().toLocaleDateString("en-CA",{timeZone:T.tz||"Asia/Tokyo"}); // today where the trip is
+const fmtDate = (iso,opt={weekday:"short",day:"numeric",month:"short"}) => { if(!iso) return ""; if(T.undated&&T.start){ const n=Math.round((Date.parse(iso)-Date.parse(T.start))/864e5)+1, o=opt||{}; // dates not set yet: Day 1, Day 2…
+    if(o.weekday&&!o.day&&!o.month) return "Day"; if(o.day&&!o.weekday&&!o.month) return String(n); if(o.month&&!o.day&&!o.weekday) return ""; return "Day "+n; } const [y,m,d]=iso.split("-").map(Number); return new Date(Date.UTC(y,m-1,d)).toLocaleDateString("en-GB",{...opt,timeZone:"UTC"}); };
 const uid = () => Math.random().toString(36).slice(2,10);
 function toast(msg){const r=$("#toastRoot");r.innerHTML=`<div class="toast" role="status">${esc(msg)}</div>`;clearTimeout(toast.t);toast.t=setTimeout(()=>r.innerHTML="",2400)}
 async function write(fn,okMsg,log){
@@ -768,11 +785,11 @@ applyTheme(); fxStart();
 /* ---------- money ---------- */
 async function fetchLiveRate(){ // live market rate first; the daily ones lag by up to a day
   const get=async u=>{ const c=new AbortController(), t=setTimeout(()=>c.abort(),7000); try{ const r=await fetch(u,{signal:c.signal,cache:"no-store"}); return r.ok?await r.json():null; } finally{ clearTimeout(t); } };
-  const ok=v=>v>0.015&&v<0.05; // sanity: RM per ¥1
+  const ok=v=>T.cur==="JPY"?v>0.015&&v<0.05:v>0&&v<1e4; // sanity: RM per 1 unit
   const now=()=>new Date().toLocaleTimeString("en-GB",{timeZone:"Asia/Kuala_Lumpur",hour:"2-digit",minute:"2-digit"});
-  try{ const j=await get("https://api.coinbase.com/v2/exchange-rates?currency=JPY"); const v=parseFloat(j&&j.data&&j.data.rates&&j.data.rates.MYR); if(ok(v)) return {rate100:v*100,source:"live market rate via Coinbase, "+now()+" MYT",date:todayJST(),live:true}; }catch(e){}
-  try{ const j=await get("https://open.er-api.com/v6/latest/JPY"); const v=j&&j.rates&&j.rates.MYR; if(ok(v)) return {rate100:v*100,source:"open.er-api.com (daily, "+String(j.time_last_update_utc||"").slice(5,16)+")",date:todayJST()}; }catch(e){}
-  try{ const j=await get("https://api.frankfurter.app/latest?from=JPY&to=MYR"); const v=j&&j.rates&&j.rates.MYR; if(ok(v)) return {rate100:v*100,source:"ECB via Frankfurter (daily, "+j.date+")",date:j.date}; }catch(e){}
+  try{ const j=await get("https://api.coinbase.com/v2/exchange-rates?currency="+T.cur); const v=parseFloat(j&&j.data&&j.data.rates&&j.data.rates.MYR); if(ok(v)) return {rate100:v*100,source:"live market rate via Coinbase, "+now()+" MYT",date:todayJST(),live:true}; }catch(e){}
+  try{ const j=await get("https://open.er-api.com/v6/latest/"+T.cur); const v=j&&j.rates&&j.rates.MYR; if(ok(v)) return {rate100:v*100,source:"open.er-api.com (daily, "+String(j.time_last_update_utc||"").slice(5,16)+")",date:todayJST()}; }catch(e){}
+  try{ const j=await get("https://api.frankfurter.app/latest?from="+T.cur+"&to=MYR"); const v=j&&j.rates&&j.rates.MYR; if(ok(v)) return {rate100:v*100,source:"ECB via Frankfurter (daily, "+j.date+")",date:j.date}; }catch(e){}
   return null;
 }
 async function refreshRate(btn){ // one tap: fetch the live rate and save it as today's
@@ -786,7 +803,7 @@ async function refreshRate(btn){ // one tap: fetch the live rate and save it as 
     await S.db.doc("rates/"+d).set({rate100:r,source:"Auto: "+lr.source+" · mid-market, before bank fees",auto:true,setAt:Date.now()});
     // spending today that used the old day rate (not a rate typed for that one item) follows the new one
     for(const e of S.expenses.filter(x=>x.date===d&&!isRM(x)&&(x.rate100==null||x.rate100===old)&&x.rate100!==r)) await S.db.doc("expenses/"+e.id).update({rate100:r});
-  },`Rate updated: RM ${r.toFixed(3)} per ¥100`,["Refreshed rate",fmtDate(d)+": RM "+r.toFixed(3)+" per ¥100 ("+lr.source+")"]);
+  },`Rate updated: RM ${r.toFixed(3)} per ${CS()}100`,["Refreshed rate",fmtDate(d)+": RM "+r.toFixed(3)+" per "+CS()+"100 ("+lr.source+")"]);
 }
 const AUTO_EVERY=3*60*60*1000; // refresh today's auto rate every 3h while the app is open (never overwrites a rate someone typed)
 const autoStale = t => { const r=S.rates[t]; return !r || (r.auto && Date.now()-(r.setAt||0)>AUTO_EVERY); };
@@ -873,7 +890,7 @@ function setRole(){
 
 function render(){
   document.querySelectorAll("nav.tabs button").forEach(b=>b.setAttribute("aria-current",b.dataset.tab===S.tab?"page":"false"));
-  const m=S.meta||{}; if(m.name) $("#tripName").textContent=m.name; if(m.subtitle) $("#tripSub").textContent=m.subtitle;
+  const m=S.meta||{}; $("#tripName").textContent=m.name||T.name||"Traveel"; $("#tripSub").textContent=m.subtitle||(T.id!=="japan"?tripSubOf(T):""); document.querySelector(".tswc").hidden=!S.authUser; const si=document.querySelector('nav.tabs button[data-tab="spend"] svg'); if(si&&si.dataset.cur!==T.cur){ si.dataset.cur=T.cur; si.innerHTML=T.cur==="JPY"?'<path d="M7 4l5 7 5-7M12 11v9M8 13h8M8 16.5h8"/>':'<rect x="3.5" y="6" width="17" height="13" rx="2.5"/><path d="M3.5 10h17M16 14.5h1.5"/>'; }
   const el=$("#screen");
   let html="";
   setRole(); const gate=viewGate();
@@ -899,7 +916,7 @@ const claimedBy = pid => { const h=holderOf(pid); return h&&h.id!==S.myId?h:null
 let backfilling=false;
 async function backfillClaims(){ // links made before claims existed get a claim record (Owner only)
   if(backfilling) return; const miss=S.members.filter(m=>m.personId&&!S.claims.some(c=>c.id===m.personId)); if(!miss.length) return;
-  backfilling=true; try{ const b=writeBatch(fs); miss.forEach(m=>b.set(doc(fs,"claims/"+m.personId),{uid:m.id})); await b.commit(); }catch(e){ console.warn("claims",e); } backfilling=false;
+  backfilling=true; try{ const b=writeBatch(fs); miss.forEach(m=>b.set(doc(fs,TP+"claims/"+m.personId),{uid:m.id})); await b.commit(); }catch(e){ console.warn("claims",e); } backfilling=false;
 }
 function whoPicker(){
   const cur=(myPerson()||{}).id;
@@ -930,8 +947,8 @@ async function migrateTransport(){ // one-off (Owner): move old dated Transport 
   if(!by.size) return; migratingTr=true;
   try{ const b=writeBatch(fs); let moved=0;
     for(const {d,ns} of by.values()){ const cur=(d.transport||[]).filter(Boolean);
-      if(!cur.length){ b.update(doc(fs,"days/"+d.id),{transport:ns.flatMap(n=>n.lines||[])}); ns.forEach(n=>b.delete(doc(fs,"notes/"+n.id))); moved+=ns.length; }
-      else ns.filter(n=>(n.lines||[]).every(l=>cur.includes(l))).forEach(n=>{ b.delete(doc(fs,"notes/"+n.id)); moved++; }); }
+      if(!cur.length){ b.update(doc(fs,TP+"days/"+d.id),{transport:ns.flatMap(n=>n.lines||[])}); ns.forEach(n=>b.delete(doc(fs,TP+"notes/"+n.id))); moved+=ns.length; }
+      else ns.filter(n=>(n.lines||[]).every(l=>cur.includes(l))).forEach(n=>{ b.delete(doc(fs,TP+"notes/"+n.id)); moved++; }); }
     if(moved) await write(()=>b.commit(),null,["Moved Getting around onto days",moved+" notes"]);
   }catch(e){ console.warn("transport",e); } migratingTr=false; }
 function addressFor(hotel){ return (S.meta.addresses||[]).find(a=>hotel&&a.match&&hotel.includes(a.match)); }
@@ -949,16 +966,18 @@ function viewGate(){
     ${S.invite?`<div class="small">You've been invited. Sign in to join.</div>`:""}
     <button class="btn primary" data-act="signIn" style="min-width:220px">Sign in with Google</button>
     <div class="hint">Only people with an invite link can see the trip.</div></div>`;
+  if(S.tripMissing) return `<div class="card section"><h2>Trip not found</h2><div class="small">This trip doesn't exist any more, or the link is mistyped.</div><button class="btn primary" data-act="trips">Your trips</button></div>`;
   if(S.ownerUid===undefined) return `<div class="empty">Loading…</div>`;
+  if(S.ownerUid===null&&T.id!=="japan") return `<div class="card section"><h2>Trip not found</h2><div class="small">This trip has no Owner.</div><button class="btn primary" data-act="trips">Your trips</button></div>`;
   if(S.ownerUid===null) return `<div class="card section"><h2>Set up the trip</h2><div class="small">No one owns this trip yet. Make yourself the Owner, then load the trip data.</div><button class="btn primary" data-act="setupOwner">Make me the Owner</button></div>`;
   if(S.member===undefined) return `<div class="empty">Loading…</div>`;
   if(!S.member){
-    if(S.invite&&S.inviteRole) return `<div class="card section"><h2>Join the trip</h2><div class="small">You're joining as <strong>${esc(ROLE_LABEL[S.inviteRole]||S.inviteRole)}</strong>, signed in as ${esc(S.authUser.email||"")}.</div><button class="btn primary" data-act="joinTrip">Join</button><button class="btn small plain" data-act="signOut">Use another Google account</button></div>`;
-    if(S.invite&&S.inviteRole===null) return `<div class="card section"><h2>Invite not valid</h2><div class="small">This invite link has been cancelled or mistyped. Ask Chern Hao for a new one.</div><button class="btn small plain" data-act="signOut">Sign out</button></div>`;
+    if(S.invite&&S.inviteRole) return `<div class="card section"><h2>Join ${esc(T.id==="japan"?"the trip":T.name)}</h2><div class="small">You're joining as <strong>${esc(ROLE_LABEL[S.inviteRole]||S.inviteRole)}</strong>, signed in as ${esc(S.authUser.email||"")}.</div><button class="btn primary" data-act="joinTrip">Join</button><button class="btn small plain" data-act="signOut">Use another Google account</button></div>`;
+    if(S.invite&&S.inviteRole===null) return `<div class="card section"><h2>Invite not valid</h2><div class="small">This invite link has been cancelled or mistyped. Ask the trip Owner for a new one.</div><button class="btn small plain" data-act="signOut">Sign out</button></div>`;
     if(S.invite) return `<div class="empty">Checking your invite…</div>`;
-    return `<div class="card section"><h2>No access yet</h2><div class="small">You're signed in as ${esc(S.authUser.email||"")}, but you haven't joined this trip. Ask Chern Hao for an invite link.</div><button class="btn small plain" data-act="signOut">Sign out</button></div>`;
+    return `<div class="card section"><h2>No access yet</h2><div class="small">You're signed in as ${esc(S.authUser.email||"")}, but you haven't joined ${T.id==="japan"?"this trip":esc(T.name)}. Ask the trip Owner for an invite link, or start your own trip.</div><div class="row"><button class="btn primary" data-act="trips">Your trips</button><button class="btn small plain" data-act="signOut">Sign out</button></div></div>`;
   }
-  if(S.ready&&S.days.length&&!myPerson()&&!ls.get("whoSkip:"+S.myId,"")) return `<div class="card section"><h2>Which one is you?</h2><div class="small">Pick your name so the app can show your own budget, your share of spending and any days shared with you. If you pick the wrong one, the Owner can change it.</div>${whoPicker()}<button class="btn small plain" data-act="skipWho">Skip for now</button></div>`;
+  if(S.ready&&S.days.length&&!myPerson()&&!ls.get(tkey("whoSkip:"+S.myId),"")) return `<div class="card section"><h2>Which one is you?</h2><div class="small">Pick your name so the app can show your own budget, your share of spending and any days shared with you. If you pick the wrong one, the Owner can change it.</div>${whoPicker()}<button class="btn small plain" data-act="skipWho">Skip for now</button></div>`;
   if(S.isOwner&&S.ready&&!S.days.length&&!S.importing) return `<div class="card section"><h2>Load the trip</h2><div class="small">You're the Owner. Pick the trip-data file (traveel-trip-data.json) to load the itinerary, notes, to-dos and shopping list.</div><button class="btn primary" data-act="importData">Choose trip data file</button></div>`;
   return "";
 }
@@ -970,11 +989,11 @@ async function doSignIn(){
 const mname = m => (m&&(m.nick||m.name||m.email))||"Someone";
 function profileFields(){ const u=S.authUser; return {name:u.displayName||"",email:u.email||"",at:Date.now()}; }
 async function setupOwner(){
-  try{ await setDoc(doc(fs,"config/owner"),{uid:S.myId,at:Date.now()}); await setDoc(doc(fs,"members/"+S.myId),{...profileFields(),role:"admin"}); toast("You're the Owner"); }
+  try{ await setDoc(doc(fs,TP+"config/owner"),{uid:S.myId,at:Date.now()}); await setDoc(doc(fs,TP+"members/"+S.myId),{...profileFields(),role:"admin"}); toast("You're the Owner"); }
   catch(e){ toast("Couldn't set up: "+(e.code||"try again")); }
 }
 async function joinTrip(){
-  try{ await setDoc(doc(fs,"members/"+S.myId),{...profileFields(),role:S.inviteRole,invite:S.invite}); history.replaceState(null,"",SHARE_URL); toast("Welcome to the trip"); }
+  try{ await setDoc(doc(fs,TP+"members/"+S.myId),{...profileFields(),role:S.inviteRole,invite:S.invite}); if(T.id!=="japan") await addMyTrip(T.id); history.replaceState(null,"",SHARE_URL); toast("Welcome to the trip"); loadTrips(); }
   catch(e){ toast("Couldn't join: "+(e.code||"try again")); }
 }
 function pickJSON(){
@@ -987,7 +1006,7 @@ function pickJSON(){
 /* ---------- export / import (Owner) ---------- */
 const XCOLS=["meta","days","notes","tasks","people","shopping","expenses","rates"];
 const stable=v=>JSON.stringify(v,(k,x)=>x&&typeof x==="object"&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,kk)=>(o[kk]=x[kk],o),{}):x);
-async function readAll(cols){ const out={}; for(const c of cols){ const sn=await getDocs(collection(fs,c)); out[c]={}; sn.docs.forEach(d=>out[c][d.id]=d.data()); } return out; }
+async function readAll(cols){ const out={}; for(const c of cols){ const sn=await getDocs(collection(fs,TP+c)); out[c]={}; sn.docs.forEach(d=>out[c][d.id]=d.data()); } return out; }
 async function exportTrip(){
   try{
     const data=await readAll(XCOLS);
@@ -1013,7 +1032,7 @@ async function importUpdate(){
   // example photos: add-only, never replaced or removed (wallet files share this store)
   const pics=[]; if(file.photos&&typeof file.photos==="object") for(const [id,b] of Object.entries(file.photos)){
     if(!b||typeof b.data!=="string"||!/^data:image\//.test(b.data)) continue;
-    try{ if(!(await getDoc(doc(fs,"files/"+id))).exists()) pics.push([id,b]); }catch(e){ pics.push([id,b]); } }
+    try{ if(!(await getDoc(doc(fs,TP+"files/"+id))).exists()) pics.push([id,b]); }catch(e){ pics.push([id,b]); } }
   const at=(file._traveel||{}).exportedAt||0;
   const since=at?S.audit.filter(x=>x.at>at&&x.a!=="Exported the trip"):[];
   const label=([c,id,b])=>{ const x=b||cur[c][id]||{}; return `${c}: ${x.title||x.name||x.text||x.city||x.date||id}`; };
@@ -1028,8 +1047,8 @@ async function importUpdate(){
     ${del.length?`<label class="row small" style="gap:8px"><input type="checkbox" id="impDel"> Also remove ${del.length>1?`the ${del.length} items that aren't`:"the 1 item that isn't"} in the file</label><ul class="small muted" style="margin:4px 0 8px;padding-left:18px">${list(del)}</ul>`:""}`,p=>{
     $("#impGo",p).onclick=async()=>{ const gb=$("#impGo",p); if(gb.disabled) return; gb.disabled=true; gb.textContent="…"; const st=$("#impStat",p); const say=t=>{ st.style.display=""; st.textContent=t; }; say("Got it. Saving the stops…"); let picOk=0; const picErr=[]; const rm=$("#impDel",p)&&$("#impDel",p).checked?del:[];
       const ops=[...add.map(x=>["set",...x]),...chg.map(x=>["set",...x]),...rm.map(x=>["del",...x])];
-      const ok=await write(async()=>{ for(let i=0;i<ops.length;i+=400){ const b=writeBatch(fs); ops.slice(i,i+400).forEach(([k,c,id,body])=>k==="set"?b.set(doc(fs,c+"/"+id),body):b.delete(doc(fs,c+"/"+id))); await b.commit(); }
-        for(const [n,[id,b]] of pics.entries()){ say(`Uploading photo ${n+1} of ${pics.length}… keep this open`); try{ await setDoc(doc(fs,"files/"+id),{data:b.data,type:b.type||"image/jpeg",by:S.myId,at:Date.now(),vis:["all"],kind:"shot"}); picOk++; }catch(e){ picErr.push(id+": "+(e.code||e.message||e)); console.warn("photo import",id,e); } } },
+      const ok=await write(async()=>{ for(let i=0;i<ops.length;i+=400){ const b=writeBatch(fs); ops.slice(i,i+400).forEach(([k,c,id,body])=>k==="set"?b.set(doc(fs,TP+c+"/"+id),body):b.delete(doc(fs,TP+c+"/"+id))); await b.commit(); }
+        for(const [n,[id,b]] of pics.entries()){ say(`Uploading photo ${n+1} of ${pics.length}… keep this open`); try{ await setDoc(doc(fs,TP+"files/"+id),{data:b.data,type:b.type||"image/jpeg",by:S.myId,at:Date.now(),vis:["all"],kind:"shot"}); picOk++; }catch(e){ picErr.push(id+": "+(e.code||e.message||e)); console.warn("photo import",id,e); } } },
         "Changes imported",["Imported changes",`${add.length} new, ${chg.length} updated${rm.length?`, ${rm.length} removed`:""}${pics.length?`, ${pics.length} photos`:""}`]);
       if(ok&&pics.length){ openSheet("Photos",`<div class="small">📸 <strong>${picOk}</strong> of ${pics.length} example photos added.</div>${picErr.length?`<div class="hint" style="color:var(--neg,#c0392b)">Didn't save:</div><ul class="small" style="padding-left:18px">${picErr.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><div class="small muted">Screenshot this for Claude.</div>`:""}`); return; }
       if(ok) closeSheet(); else { gb.disabled=false; gb.textContent="Apply"; say("That didn't go through. Check the message at the bottom and try again."); } };
@@ -1040,7 +1059,7 @@ async function importData(){
   S.importing=true; render();
   try{
     const ops=[]; for(const [col,docs] of Object.entries(data)) for(const [id,body] of Object.entries(docs)) ops.push([col,id,body]);
-    for(let i=0;i<ops.length;i+=400){ const b=writeBatch(fs); ops.slice(i,i+400).forEach(([c,id,body])=>b.set(doc(fs,c+"/"+id),body)); await b.commit(); }
+    for(let i=0;i<ops.length;i+=400){ const b=writeBatch(fs); ops.slice(i,i+400).forEach(([c,id,body])=>b.set(doc(fs,TP+c+"/"+id),body)); await b.commit(); }
     toast("Trip data loaded");
   }catch(e){ toast("Couldn't load data: "+(e.code||e.message||"try again")); }
   S.importing=false; render();
@@ -1067,11 +1086,11 @@ function memberSheet(uid){
       const log=[]; if(r!==m.role) log.push("role → "+ROLE_LABEL[r]); if(pid!==old) log.push(other?`swapped with ${mname(other)} (${pname(pid)} ⇄ ${old?pname(old):"no name"})`:"is "+(pid?pname(pid):"nobody"));
       if(!log.length){closeSheet();return}
       const ok=await write(async()=>{ const b=writeBatch(fs);
-        b.update(doc(fs,"members/"+uid),{role:r,personId:pid});
+        b.update(doc(fs,TP+"members/"+uid),{role:r,personId:pid});
         if(pid!==old){
-          if(other) b.update(doc(fs,"members/"+other.id),{personId:old});
-          if(pid) b.set(doc(fs,"claims/"+pid),{uid});
-          if(old){ if(other) b.set(doc(fs,"claims/"+old),{uid:other.id}); else b.delete(doc(fs,"claims/"+old)); }
+          if(other) b.update(doc(fs,TP+"members/"+other.id),{personId:old});
+          if(pid) b.set(doc(fs,TP+"claims/"+pid),{uid});
+          if(old){ if(other) b.set(doc(fs,TP+"claims/"+old),{uid:other.id}); else b.delete(doc(fs,TP+"claims/"+old)); }
         }
         await b.commit(); },"Saved",["Updated member",mname(m)+": "+log.join(", ")]);
       if(ok) closeSheet(); };
@@ -1079,9 +1098,9 @@ function memberSheet(uid){
   });
 }
 /* ---------- Trip MVPs ---------- */
-const TRIP_END="2027-01-04";
+
 async function computeAwards(){
-  let audit=[]; try{ const sn=await getDocs(collection(fs,"audit")); audit=sn.docs.map(d=>d.data()); }catch(e){ audit=S.audit||[]; }
+  let audit=[]; try{ const sn=await getDocs(collection(fs,TP+"audit")); audit=sn.docs.map(d=>d.data()); }catch(e){ audit=S.audit||[]; }
   const pidOf=uid=>(S.members.find(m=>m.id===uid)||{}).personId;
   const P=S.people.map(p=>p.id); const st={}; P.forEach(id=>st[id]={spend:0,treatOut:0,treatIn:0,food:0,shop:0,front:0,logged:0,plan:0,acts:0,tix:0,cash:0});
   for(const e of S.expenses){ const b=rmOf(e); if(b==null) continue; const sp=splitOf(e), n=sp.length||1;
@@ -1129,7 +1148,7 @@ function mvpCard(A,opts){ opts=opts||{};
 }
 async function mvpPreview(){ const list=await computeAwards(); S.mvpDraft={list};
   openSheet("Trip MVPs (only you can see this)",`${mvpCard({list})}<div class="hint">Worked out from spending, tickets and the activity log. Reveal it and everyone sees it at the top of the Plan tab.</div><button class="btn primary" id="mvpGo">Reveal to everyone 🏆</button>`,p=>{
-    $("#mvpGo",p).onclick=async()=>{ if(await write(()=>setDoc(doc(fs,"meta/awards"),{list,revealedAt:Date.now(),by:S.myId}),"MVPs revealed 🏆",["Revealed the trip MVPs",list.length+" awards"])){ closeSheet(); S.tab="plan"; render(); window.scrollTo(0,0); } }; }); }
+    $("#mvpGo",p).onclick=async()=>{ if(await write(()=>setDoc(doc(fs,TP+"meta/awards"),{list,revealedAt:Date.now(),by:S.myId}),"MVPs revealed 🏆",["Revealed the trip MVPs",list.length+" awards"])){ closeSheet(); S.tab="plan"; render(); window.scrollTo(0,0); } }; }); }
 /* ---------- place previews (Wikipedia, cached on this phone) ---------- */
 const WP={}, WPbusy=new Set(); let wpTimer=null;
 // Words that don't identify a place on their own (cities, "station", food types, chains), so a match on them alone doesn't count
@@ -1195,7 +1214,7 @@ async function wxFetch(city){ if(!city||WXbusy.has(city)||Date.now()-(WXfail[cit
     try{ localStorage.setItem("wx:"+city,JSON.stringify(WX[city])); }catch(e){}
     clearTimeout(wxTimer); wxTimer=setTimeout(()=>{ render(); },120);
   }catch(e){ WXfail[city]=Date.now(); } WXbusy.delete(city); }
-function wxForDay(d){ const city=wxCityOf(d); if(!city) return null; const w=wxLoad(city); if(!w) return null;
+function wxForDay(d){ if(T.undated) return null; const city=wxCityOf(d); if(!city) return null; const w=wxLoad(city); if(!w) return null;
   const f=w.f&&w.f[d.date]; if(f) return {...wxCode(f.code),hi:f.hi,lo:f.lo,rain:f.rain,wind:f.wind,city};
   const c=w.c&&w.c[d.date]; if(c) return {typical:true,kind:c.wet>=.5?"rain":"cloud",icon:c.wet>=.5?"🌦️":"🗓️",label:"Typical",hi:c.hi,lo:c.lo,wet:c.wet,city};
   return null; }
@@ -1228,13 +1247,13 @@ function viewPlan(){
   const planToggle=me&&tagged?`<div class="row" style="justify-content:space-between;margin-bottom:8px"><div class="seg" role="group" style="margin:0"><button data-planmine="1" aria-pressed="${mineOnly}">My plan</button><button data-planmine="0" aria-pressed="${!mineOnly}">Everyone's</button></div>${mineOnly&&hiddenN?`<span class="small muted">${hiddenN} stop${hiddenN>1?"s":""} hidden</span>`:""}</div>`:"";
   const notes=(d.notes||[]).filter(Boolean);
   const tr=transportFor(d); const ad=addressFor(d.hotel); const tix=S.wallet.filter(w=>w.day===d.date);
-  const mvp=S.awards&&S.awards.revealedAt?mvpCard(S.awards,{owner:S.isOwner}):(S.isOwner&&todayJST()>=TRIP_END?`<div class="mvp"><h3>🏆 TRIP'S OVER</h3><div class="sub">Time to hand out the awards: Top Spender, The AFK and more.</div><div class="row" style="margin-top:12px"><button class="btn primary small" data-act="mvpPreview">See the MVPs</button></div></div>`:"");
+  const mvp=S.awards&&S.awards.revealedAt?mvpCard(S.awards,{owner:S.isOwner}):(S.isOwner&&todayJST()>=tripEnd()?`<div class="mvp"><h3>🏆 TRIP'S OVER</h3><div class="sub">Time to hand out the awards: Top Spender, The AFK and more.</div><div class="row" style="margin-top:12px"><button class="btn primary small" data-act="mvpPreview">See the MVPs</button></div></div>`:"");
   return `${mvp}
   ${WNL.length?`<button class="wnbar" data-act="whatsNew"><span aria-hidden="true">🔔</span><span><b>${WNL.length} change${WNL.length>1?"s":""}</b> since you last looked</span><span class="wnsee">See</span></button>`:""}
   <button class="sbtn" data-act="search"><span aria-hidden="true">🔎</span> Search stops, places, notes…</button>
   <div class="days" role="group" aria-label="Days">${strip}</div>
   <div class="dayhead${(()=>{ const w=wxForDay(d); return w&&!w.typical?" wx-"+w.kind:""; })()}">
-    <div class="dtop"><div class="eyebrow">Day ${(()=>{ const ds=[...new Set(S.days.map(x=>x.date))].sort(); return (ds.indexOf(d.date)+1)+" of "+ds.length; })()} · ${esc(fmtDate(d.date,{weekday:"long",day:"numeric",month:"long",timeZone:"UTC"}))}</div>${W()?`<div class="dicons"><button class="ibtn" data-act="editDay" aria-label="Edit day" title="Edit day"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></button><button class="ibtn" data-act="addDay" aria-label="Add a day" title="Add a day"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M12 12v6M9 15h6"/></svg></button></div>`:""}</div>
+    <div class="dtop"><div class="eyebrow">Day ${(()=>{ const ds=[...new Set(S.days.map(x=>x.date))].sort(); return (ds.indexOf(d.date)+1)+" of "+ds.length; })()}${T.undated?"":` · ${esc(fmtDate(d.date,{weekday:"long",day:"numeric",month:"long",timeZone:"UTC"}))}`}</div>${W()?`<div class="dicons"><button class="ibtn" data-act="editDay" aria-label="Edit day" title="Edit day"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></button><button class="ibtn" data-act="addDay" aria-label="Add a day" title="Add a day"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M12 12v6M9 15h6"/></svg></button></div>`:""}</div>
     <h2>${esc(d.title||d.city)}</h2>
     ${(()=>{ const w=wxForDay(d); if(!w) return ""; const city=w.city.replace(/^./,c=>c.toUpperCase());
       if(w.typical) return `<div class="small muted" style="margin:6px 0 4px">🗓️ Usually <strong>${Math.round(w.hi)}° / ${Math.round(w.lo)}°</strong> in ${esc(city)} around now · rain on ~${Math.round(w.wet*100)}% of days <span class="muted">· real forecast ~16 days before</span></div>`;
@@ -1260,21 +1279,21 @@ function myBudget(){
     if(f){ yenShare+=yenEq(e)*f; const b=rmOf(e); if(b!=null) rmShare+=b*f; }
     const fo=outFrac(e,me.id); if(fo){ paid+=yenEq(e)*fo; const b=basis(e); if(b!=null) paidRM+=b*fo; }
   }
-  let cur=ls.get("budgetCur_"+me.id,"JPY"); const bRM=Number(ls.get("budgetRM_"+me.id,""))||0, bRate=0;
+  let cur=ls.get(tkey("budgetCur_"+me.id),"JPY"); const bRM=Number(ls.get(tkey("budgetRM_"+me.id),""))||0, bRate=0;
   if(cur==="MYR"&&!bRM) cur="JPY";
-  const budget=cur==="MYR"?bRM:(Number(ls.get("budget_"+me.id,"186000"))||186000);
+  const budget=cur==="MYR"?bRM:(Number(ls.get(tkey("budget_"+me.id),T.id==="japan"?"186000":""))||(T.id==="japan"?186000:0));
   const spent=cur==="MYR"?rmShare:yenShare; const fmt=cur==="MYR"?rm:yen;
-  const start=Date.UTC(2026,11,20), end=Date.UTC(2027,0,4), t=Date.parse(todayJST());
-  const daysIn=Math.max(0,Math.min(16,Math.floor((t-start)/864e5)+1));
+  const start=Date.parse(T.start||"2026-12-20"), end=Date.parse(tripEnd()), t=Date.parse(todayJST());
+  const daysIn=T.undated?0:Math.max(0,Math.min(Math.round((end-start)/864e5)+1,Math.floor((t-start)/864e5)+1));
   return {me,yenShare,rmShare,paid,paidRM,budget,spent,fmt,daysIn,cur,bRM,bRate};
 }
 /* ---------- forecast ---------- */
-function fcGet(pid){ try{ return Object.assign({food:3000,trans:1000,misc:1000,lines:[]},JSON.parse(ls.get("fc_"+pid,"{}"))||{}); }catch(e){ return {food:3000,trans:1000,misc:1000,lines:[]}; } }
-function fcSet(pid,v){ ls.set("fc_"+pid,JSON.stringify(v)); }
+function fcGet(pid){ const d=T.id==="japan"?{food:3000,trans:1000,misc:1000,lines:[]}:{food:0,trans:0,misc:0,lines:[]}; try{ return Object.assign(d,JSON.parse(ls.get(tkey("fc_"+pid),"{}"))||{}); }catch(e){ return d; } }
+function fcSet(pid,v){ ls.set(tkey("fc_"+pid),JSON.stringify(v)); }
 function forecastCard(B){
   const me=myPerson(); if(!me||!B) return "";
   const F=fcGet(me.id), t=todayJST(), tr=rateFor(t), r=tr&&tr.rate100;
-  const daysLeft=new Set(S.days.filter(d=>d.date>=t).map(d=>d.date)).size;
+  const daysLeft=new Set(S.days.filter(d=>T.undated||d.date>=t).map(d=>d.date)).size;
   const toB=y=>B.cur==="MYR"?(r?y*r/100:null):y; // ¥ → budget currency
   const shop=S.shopping.filter(x=>!x.done&&x.price>0&&shopTags(x).includes(me.id)).map(x=>({n:x.text,y:x.price/shopTags(x).length,shop:true}));
   const lines=[...shop,...(F.lines||[]).map((l,i)=>({...l,i}))];
@@ -1290,13 +1309,13 @@ function forecastCard(B){
     <div class="small ${diff<0?"neg":"pos"}" style="font-weight:600">${diff<0?`Over budget by ${B.fmt(-diff)}`:`Under budget, ${B.fmt(diff)} to spare`}</div>
     <div class="fcbar">${seg(B.spent,"var(--accent)")}${seg(toB(plannedY),"#e8a33d")}${seg(toB(dailyTot),"#7aa7e0")}</div>
     <div class="small muted fclegend"><span><b style="background:var(--accent)"></b>Spent ${B.fmt(B.spent)}</span><span><b style="background:#e8a33d"></b>Planned ${B.fmt(toB(plannedY))}</span><span><b style="background:#7aa7e0"></b>Day-to-day ${B.fmt(toB(dailyTot))}</span></div>
-    <div class="lab" style="margin-top:12px">Per day (¥)</div>
+    <div class="lab" style="margin-top:12px">Per day (${CST()})</div>
     <div class="grid3">${inp("food","Meals")}${inp("trans","Trains & buses")}${inp("misc","Snacks & misc")}</div>
     <div class="small muted">${yen(dailyY)}/day × ${daysLeft} days = ${yen(dailyTot)}${B.cur==="MYR"?` ≈ ${rm(toB(dailyTot))}`:""}</div>
-    <div class="lab" style="margin-top:12px">Planned (my share, ¥)</div>
+    <div class="lab" style="margin-top:12px">Planned (my share, ${CST()})</div>
     ${lines.length?`<div>${lines.map(l=>`<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span class="small">${l.shop?"🛍️ ":""}${esc(l.n)}${l.shop?` <span class="muted">(shopping list)</span>`:""}</span><span class="row" style="gap:8px"><span class="num small">${yen(l.y)}</span>${l.shop?"":`<button class="btn small plain" data-fcdel="${l.i}" aria-label="Remove ${esc(l.n)}">✕</button>`}</span></div>`).join("")}</div>`:`<div class="small muted">Nothing planned yet.</div>`}
-    <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="fcN" placeholder="e.g. Kimono rental" style="flex:1;min-width:0;border:1px solid var(--line);background:var(--surface);color:inherit;border-radius:10px;padding:9px 12px;font:inherit"><input id="fcY" inputmode="numeric" placeholder="¥" style="width:90px;border:1px solid var(--line);background:var(--surface);color:inherit;border-radius:10px;padding:9px 12px;font:inherit"><button class="btn small" data-act="fcAdd">Add</button></div>
-    <div class="hint">${daysLeft&&diff<0?`To stay within budget: keep day-to-day under <strong>${perDayY>0?yen(perDayY):"¥0"}/day</strong>${B.cur==="MYR"&&perDayY>0?` (≈ ${rm(perDayY*r/100)})`:""}, or trim the planned list.`:daysLeft?`You could spend up to <strong>${yen(perDayY)}/day</strong> and still land on budget.`:""} Shopping-list items tagged for you (with a price, not yet bought) are counted automatically; remove what you've already logged as spending. Saved on this phone only.</div>
+    <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="fcN" placeholder="e.g. Kimono rental" style="flex:1;min-width:0;border:1px solid var(--line);background:var(--surface);color:inherit;border-radius:10px;padding:9px 12px;font:inherit"><input id="fcY" inputmode="numeric" placeholder="${CST()}" style="width:90px;border:1px solid var(--line);background:var(--surface);color:inherit;border-radius:10px;padding:9px 12px;font:inherit"><button class="btn small" data-act="fcAdd">Add</button></div>
+    <div class="hint">${daysLeft&&diff<0?`To stay within budget: keep day-to-day under <strong>${perDayY>0?yen(perDayY):CS()+"0"}/day</strong>${B.cur==="MYR"&&perDayY>0?` (≈ ${rm(perDayY*r/100)})`:""}, or trim the planned list.`:daysLeft?`You could spend up to <strong>${yen(perDayY)}/day</strong> and still land on budget.`:""} Shopping-list items tagged for you (with a price, not yet bought) are counted automatically; remove what you've already logged as spending. Saved on this phone only.</div>
   </div>`;
 }
 function viewMine(){
@@ -1364,21 +1383,21 @@ function viewSpend(){
   ${mine?`
   <div class="card section">
     <div class="row"><h3>My budget</h3><div class="spacer"></div>${B?`<button class="btn small plain" data-act="editBudget">Set budget</button>`:""}</div>
-    ${B?`<div><span class="big num" style="font-size:24px">${B.fmt(B.spent)}</span> <span class="muted">of ${B.fmt(B.budget)}</span></div>
+    ${B&&!B.budget?`<div><span class="big num" style="font-size:24px">${B.fmt(B.spent)}</span> <span class="muted">spent so far</span></div><div class="small muted">No budget set yet. Tap Set budget to add one.</div>`:B?`<div><span class="big num" style="font-size:24px">${B.fmt(B.spent)}</span> <span class="muted">of ${B.fmt(B.budget)}</span></div>
       <div class="bar" style="height:8px"><i style="width:${bpct.toFixed(1)}%;${bpct>=100?"background:var(--bad)":""}"></i></div>
       <dl class="kv small">
         <dt>Left</dt><dd class="${B.budget-B.spent<0?"neg":""}">${B.fmt(B.budget-B.spent)}${B.cur==="MYR"&&tr?`<br><span class="small muted">≈ ${yen((B.budget-B.spent)/tr.rate100*100)} at today's rate</span>`:""}</dd>
-        ${B.daysIn?`<dt>Per day so far (${B.daysIn} of 16 days)</dt><dd>${B.fmt(B.spent/B.daysIn)}</dd><dt>Left per remaining day</dt><dd>${B.daysIn<16?B.fmt((B.budget-B.spent)/(16-B.daysIn)):"—"}</dd>`:""}
+        ${B.daysIn?`<dt>Per day so far (${B.daysIn} of ${tripLen()} days)</dt><dd>${B.fmt(B.spent/B.daysIn)}</dd><dt>Left per remaining day</dt><dd>${B.daysIn<tripLen()?B.fmt((B.budget-B.spent)/(tripLen()-B.daysIn)):"—"}</dd>`:""}
       </dl>
-      <div class="hint">Your share of every expense you're split into, e.g. a RM 4,000 stay split 4 ways takes RM 1,000 off. ${B.cur==="MYR"?"Yen spending counts at that day's rate (or your bank amount when filled in).":"Ringgit spending counts at that day's rate."} Only you see this, saved on this phone.</div>`
+      <div class="hint">Your share of every expense you're split into, e.g. a RM 4,000 stay split 4 ways takes RM 1,000 off. ${B.cur==="MYR"?CNC()+" spending counts at that day's rate (or your bank amount when filled in).":"Ringgit spending counts at that day's rate."} Only you see this, saved on this phone.</div>`
     :`<div class="muted small">Pick your name in the Trip tab (<strong>You → Pick</strong>) to see your own budget.</div>`}
   </div>
   ${B?forecastCard(B):""}
 `:""}
   <div class="card section">
     <h3>Quick convert</h3>
-    <div class="row" style="flex-wrap:nowrap"><span class="muted">¥</span><input id="cvY" inputmode="numeric" value="${esc(S.cv||"")}" placeholder="e.g. 5000" style="flex:1;min-width:0;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:9px 12px;font-size:18px"><span class="big num" style="font-size:20px" id="cvR">${S.cv&&tr?rm(parseFloat(S.cv)*tr.rate100/100):"RM —"}</span></div>
-    <div class="hint">${tr?`At RM ${Number(tr.rate100).toFixed(3)} per ¥100 (${esc(fmtDate(tr.date))}). Your bank will add a little on top.`:"Save a rate below first."}</div>
+    <div class="row" style="flex-wrap:nowrap"><span class="muted">${CST()}</span><input id="cvY" inputmode="numeric" value="${esc(S.cv||"")}" placeholder="e.g. 5000" style="flex:1;min-width:0;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:9px 12px;font-size:18px"><span class="big num" style="font-size:20px" id="cvR">${S.cv&&tr?rm(parseFloat(S.cv)*tr.rate100/100):"RM —"}</span></div>
+    <div class="hint">${tr?`At RM ${Number(tr.rate100).toFixed(3)} per ${CS()}100 (${esc(fmtDate(tr.date))}). Your bank will add a little on top.`:"Save a rate below first."}</div>
   </div>
   ${mine?viewMine():`
   <div class="section">
@@ -1391,8 +1410,8 @@ function viewSpend(){
   </div>
   <div class="card section">
     <div class="row"><h3>Exchange rate</h3><div class="spacer"></div><input type="date" id="rateDate" value="${esc(date)}" aria-label="Rate date" style="border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--surface)"></div>
-    <div>${r?`<span class="big num" style="font-size:22px">RM ${Number(r.rate100).toFixed(3)}</span> <span class="muted">per ¥100</span><div class="small muted">${r.exact?esc(r.source||""):`No rate for ${esc(fmtDate(date))} yet, using ${esc(fmtDate(r.date))}`}${r.exact&&r.source?" · ":""}${r.exact?`≈ ¥${(100/r.rate100).toFixed(1)} per RM 1`:""}</div>`:`<span class="muted">No rate saved yet. Look it up, then save it once for the day.</span>`}</div>
-    <div class="row"><a class="btn small plain" href="https://www.google.com/search?q=100+JPY+to+MYR" target="_blank" rel="noopener">Google ↗</a><a class="btn small plain" href="https://wise.com/gb/currency-converter/jpy-to-myr-rate?amount=100" target="_blank" rel="noopener">Wise ↗</a>${W()?`<div class="spacer"></div>${date===todayJST()?`<button class="btn small plain" data-act="refreshRate" aria-label="Refresh today's rate">↻ Refresh</button>`:""}<button class="btn small" data-act="editRate">${r&&r.exact?"Change":"Save rate"}</button>`:""}</div>
+    <div>${r?`<span class="big num" style="font-size:22px">RM ${Number(r.rate100).toFixed(3)}</span> <span class="muted">per ${CS()}100</span><div class="small muted">${r.exact?esc(r.source||""):`No rate for ${esc(fmtDate(date))} yet, using ${esc(fmtDate(r.date))}`}${r.exact&&r.source?" · ":""}${r.exact?`≈ ${CS()}${(100/r.rate100).toFixed(1)} per RM 1`:""}</div>`:`<span class="muted">No rate saved yet. Look it up, then save it once for the day.</span>`}</div>
+    <div class="row"><a class="btn small plain" href="https://www.google.com/search?q=100+${CUR()}+to+MYR" target="_blank" rel="noopener">Google ↗</a><a class="btn small plain" href="https://wise.com/gb/currency-converter/${CUR().toLowerCase()}-to-myr-rate?amount=100" target="_blank" rel="noopener">Wise ↗</a>${W()?`<div class="spacer"></div>${date===todayJST()?`<button class="btn small plain" data-act="refreshRate" aria-label="Refresh today's rate">↻ Refresh</button>`:""}<button class="btn small" data-act="editRate">${r&&r.exact?"Change":"Save rate"}</button>`:""}</div>
   </div>
   <div class="section">
     <div class="row"><h3>Who owes who</h3><div class="spacer"></div>${W()&&S.people.length&&myPerson()?`<button class="btn small" data-act="settleUp">Settle up</button>`:""}</div>
@@ -1403,7 +1422,7 @@ function viewSpend(){
         <div class="hint">Same money, fewer bank transfers: debts get rerouted, e.g. Dylan pays Chern Hao instead of Jackson, and Jackson pays Chern Hao that much less. Only use this if everyone agrees.</div></details>`:""}`; })()
       :(()=>{ const D=myDebts(); return `<div class="card">${myPerson()?(D.length?D.map(([id,v])=>`<div class="row" style="justify-content:space-between"><span>${v>0?`<strong>${esc(pname(id))}</strong> owes you`:`You owe <strong>${esc(pname(id))}</strong>`}</span><span class="num ${v>0?"pos":"neg"}" style="font-weight:600">${rm(Math.abs(v))}</span></div>`).join(""):`<div class="small muted">All square.</div>`):`<div class="small muted">Pick your name in the Trip tab to see what you owe.</div>`}
       <div class="hint" style="margin-top:8px">Just your own debts, from the spending you're part of.${W()?" Tap <strong>Settle up</strong> to tick off what's been paid back.":""}</div>`})())+`
-      <div class="hint" style="margin-top:8px">Uses the ringgit amount for things charged in RM, the bank amount when it's filled in, otherwise yen × the day's rate.</div></div>`:`<div class="empty">Add the people in the Trip tab to split costs.</div>`}
+      <div class="hint" style="margin-top:8px">Uses the ringgit amount for things charged in RM, the bank amount when it's filled in, otherwise ${CN()} × the day's rate.</div></div>`:`<div class="empty">Add the people in the Trip tab to split costs.</div>`}
   </div>
   ${Object.keys(cats).length?`<div class="section"><h3>By category${S.isOwner?"":" (what you can see)"}</h3><div class="card">${Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><span class="small" style="font-weight:600">${esc(c)}</span><span class="small num muted">${yen(v)}</span></div><div class="bar"><i style="width:${(v/maxc*100).toFixed(1)}%"></i></div></div>`).join("")}</div></div>`:""}
   <div class="section"><h3>All spending</h3>${list}</div>`}`;
@@ -1469,13 +1488,18 @@ function viewTrip(){
   const m=S.meta||{};
   return `
   <div class="card section">
+    <div class="row"><h3>${esc(m.name||T.name)}</h3><div class="spacer"></div><button class="btn small plain" data-act="trips">Switch trip</button></div>
+    <div class="small muted">${T.id==="japan"?esc(m.subtitle||""):esc(tripSubOf(T))} · Money in ${esc(T.cur)} and RM</div>
+    ${S.isOwner&&T.id!=="japan"?`<div class="row"><button class="btn small" data-act="tripSettings">${T.undated?"Set the dates":"Trip settings"}</button></div>`:""}
+  </div>
+  <div class="card section">
     <div class="row"><h3>You</h3><div class="spacer"></div><span class="chip ${role()==="Traveler"?"soft":""}">${esc(role())}</span></div>
     <div class="row"><div class="small"><strong>${esc(mname(S.member))}</strong> <span class="muted">${esc((S.member||{}).email||"")}</span></div><div class="spacer"></div><button class="btn small plain" data-act="editNick">Edit name</button></div>
     <div class="row"><div class="small">${isViewer()?"You are":"Counted in spending as"} <strong>${esc((myPerson()||{}).name||"not picked yet")}</strong></div><div class="spacer"></div>${S.isOwner?`<button class="btn small plain" data-act="memberRole" data-uid="${esc(S.myId)}">Change</button>`:(myPerson()?"":`<button class="btn small plain" data-act="changeWho">Pick</button>`)}</div>
     ${!S.isOwner&&myPerson()?`<div class="hint">Wrong one? Ask the Owner to change it.</div>`:""}
     <div class="row"><button class="btn small plain" data-act="signOut">Sign out</button></div>
   </div>
-  ${S.isOwner?(()=>{ const ir=S.invRole||"traveler"; const iv=S.invites.filter(x=>x.role===ir).sort((a,b)=>(b.at||0)-(a.at||0))[0]; const link=iv?SHARE_URL+"?invite="+iv.id:"";
+  ${S.isOwner?(()=>{ const ir=S.invRole||"traveler"; const iv=S.invites.filter(x=>x.role===ir).sort((a,b)=>(b.at||0)-(a.at||0))[0]; const link=iv?SHARE_URL+"?"+(T.id==="japan"?"":"trip="+T.id+"&")+"invite="+iv.id:"";
     if(!iv&&S.ready) ensureInvite(ir);
     return `<div class="card section">
     <h3>Invite people</h3>
@@ -1506,7 +1530,7 @@ function viewTrip(){
     return `<div class="card section"><h3>Trip route</h3><div class="hint">Where you sleep each night, in order. Pick a stretch, or the whole trip.</div>
     <div class="grid2"><div class="f"><label for="rFrom">From</label><select id="rFrom">${opt(ds[0])}</select></div><div class="f"><label for="rTo">To</label><select id="rTo">${opt(ds[ds.length-1])}</select></div></div>
     <button class="btn plain" data-act="tripRoute">🗺 Show route</button></div>`; })()}
-  ${(S.meta.addresses||[]).length?`<div class="card section"><h3>Address cards</h3><div class="hint">Big Japanese address to show a taxi driver or the luggage counter.</div><div class="row">${S.meta.addresses.map(a=>`<button class="btn small plain" data-addr="${esc(a.id)}">🚕 ${esc(a.label)}</button>`).join("")}</div></div>`:""}
+  ${(S.meta.addresses||[]).length?`<div class="card section"><h3>Address cards</h3><div class="hint">Big ${T.cur==="JPY"?"Japanese":"local"} address to show a taxi driver or the luggage counter.</div><div class="row">${S.meta.addresses.map(a=>`<button class="btn small plain" data-addr="${esc(a.id)}">🚕 ${esc(a.label)}</button>`).join("")}</div></div>`:""}
   ${isViewer()?"":`<div class="card section">
     <div class="row"><h3>Tickets & bookings</h3><div class="spacer"></div>${S.canWrite?`<button class="btn small" data-act="addWallet">+ Upload</button>`:""}</div>
     ${S.wallet.length?`<div class="list">${S.wallet.map(w=>`<button class="li tap" data-wallet="${esc(w.id)}"><div class="main"><div class="ti">🎫 ${esc(w.title)}</div><div class="sub">${w.day?esc(fmtDate(w.day)):"Whole trip"} · ${isImg(w)?"Image":"PDF"}${visAll(w)?"":` · ${esc(visLabel(w))}`}</div></div></button>`).join("")}</div>`:`<div class="muted small">${S.canWrite?"Upload screenshots of shinkansen QR codes, bus tickets, hotel confirmations, Disney tickets. They also show on the right day in the Plan.":"Nothing uploaded yet."}</div>`}
@@ -1534,7 +1558,7 @@ function viewTrip(){
 }
 /* ---------- shareable invite card ---------- */
 function inviteMessage(link,role){ const trip=(S.meta||{}).name||"our trip";
-  return role==="planner"?`🗺️ Help me plan ${trip}! Hop in as a Planner on Traveel 👉 ${link}`:role==="viewer"?`🗾 Here's our ${trip} itinerary on Traveel 👉 ${link}`:`🌸 Pack your bags! You're coming on ${trip}. Tap to join us on Traveel 👉 ${link}`; }
+  return role==="planner"?`🗺️ Help me plan ${trip}! Hop in as a Planner on Traveel 👉 ${link}`:role==="viewer"?`${T.id==='japan'?'🗾':'🗺️'} Here's our ${trip} itinerary on Traveel 👉 ${link}`:`${T.id==='japan'?'🌸':'✈️'} Pack your bags! You're coming on ${trip}. Tap to join us on Traveel 👉 ${link}`; }
 function qrCanvas(text,size){ return new Promise(res=>{ if(!window.QRCode) return res(null); const d=document.createElement("div"); d.style.cssText="position:fixed;left:-9999px;top:0";
   document.body.appendChild(d); new QRCode(d,{text,width:size,height:size,colorDark:"#1d1d1f",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});
   setTimeout(()=>{ const c=d.querySelector("canvas"); res(c); d.remove(); },60); }); }
@@ -1659,8 +1683,8 @@ function itemSheet(dayId,index,preset){
 async function renumberDays(extra){ // keep days in date order; extra: [ [id, data|null] ] written in the same batch
   const ids=new Set(S.days.map(d=>d.id)); (extra||[]).forEach(([id,v])=>{ if(v) ids.add(id); else ids.delete(id); });
   const dateOf=id=>{ const x=(extra||[]).find(([i])=>i===id); return x&&x[1]?x[1].date:(S.days.find(d=>d.id===id)||{}).date; };
-  const b=writeBatch(fs); (extra||[]).forEach(([id,v])=>v?b.set(doc(fs,"days/"+id),v):b.delete(doc(fs,"days/"+id)));
-  [...ids].sort((a,c)=>(dateOf(a)||"").localeCompare(dateOf(c)||"")).forEach((id,i)=>{ const cur=S.days.find(d=>d.id===id); if(!cur||cur.order!==i+1) b.set(doc(fs,"days/"+id),{order:i+1},{merge:true}); });
+  const b=writeBatch(fs); (extra||[]).forEach(([id,v])=>v?b.set(doc(fs,TP+"days/"+id),v):b.delete(doc(fs,TP+"days/"+id)));
+  [...ids].sort((a,c)=>(dateOf(a)||"").localeCompare(dateOf(c)||"")).forEach((id,i)=>{ const cur=S.days.find(d=>d.id===id); if(!cur||cur.order!==i+1) b.set(doc(fs,TP+"days/"+id),{order:i+1},{merge:true}); });
   await b.commit(); }
 // A date can have any number of versions, but only one that everyone can see.
 function dayClash(date,vis,exceptId){
@@ -1691,7 +1715,7 @@ function addDaySheet(){
       const vis=S.isOwner?dayVisRead(p):[]; const c=dayClash(date,vis); if(c){toast(c);return}
       const nid=newDayId(date);
       const v={date,city:$("#nCity",p).value.trim(),title:$("#nTitle",p).value.trim()||"Free day",hotel:$("#nHotel",p).value.trim(),items:[],notes:[],order:0,visibleTo:vis};
-      if(await write(()=>renumberDays([[nid,v]]),"Day added",["Added a day",fmtDate(date)+": "+v.title])){ S.dayId=nid; ls.set("day",nid); closeSheet(); render(); }
+      if(await write(()=>renumberDays([[nid,v]]),"Day added",["Added a day",fmtDate(date)+": "+v.title])){ S.dayId=nid; ls.set(tkey("day"),nid); closeSheet(); render(); }
     };
   });
 }
@@ -1713,7 +1737,7 @@ function daySheet(){
       if(nd!==d.date){
         const c=dayClash(nd,d.visibleTo,d.id); if(c){toast(c);return}
         const {id,...rest}=d; const moved={...rest,...upd,date:nd}; const nid=newDayId(nd);
-        if(await write(()=>renumberDays([[d.id,null],[nid,moved]]),"Moved to "+fmtDate(nd),["Moved a day",fmtDate(d.date)+" → "+fmtDate(nd)])){ S.dayId=nid; ls.set("day",nid); closeSheet(); render(); }
+        if(await write(()=>renumberDays([[d.id,null],[nid,moved]]),"Moved to "+fmtDate(nd),["Moved a day",fmtDate(d.date)+" → "+fmtDate(nd)])){ S.dayId=nid; ls.set(tkey("day"),nid); closeSheet(); render(); }
         return;
       }
       if(await write(()=>S.db.doc("days/"+d.id).update(upd),"Saved",["Edited day",fmtDate(d.date)+": "+upd.title])) closeSheet();
@@ -1737,7 +1761,7 @@ function addrNewSheet(){ // a day with no address card yet: make one, matched on
   const L=S.meta.addresses||[];
   openSheet("Add hotel address",`
     ${L.length?`<div class="f"><label for="aCopy">Same hotel as another day?</label><select id="aCopy"><option value="">No, I'll fill it in</option>${L.map(a=>`<option value="${esc(a.id)}">Copy: ${esc(a.label||a.en)}</option>`).join("")}</select></div>`:""}
-    <div class="f"><label for="aJa">Address in Japanese</label><textarea id="aJa" style="min-height:70px" placeholder="〒…"></textarea><span class="hint">Copy it from the booking confirmation, or from Google Maps with the language set to Japanese.</span></div>
+    <div class="f"><label for="aJa">Address in ${T.cur==="JPY"?"Japanese":"the local language"}</label><textarea id="aJa" style="min-height:70px" placeholder="〒…"></textarea><span class="hint">Copy it from the booking confirmation, or from Google Maps with the language set to ${T.cur==="JPY"?"Japanese":"the local language"}.</span></div>
     <div class="f"><label for="aEn">Address in English</label><input id="aEn"><span class="hint">Used for the Google Maps button.</span></div>
     <div class="f"><label for="aTel">Phone (optional)</label><input id="aTel" inputmode="tel"></div>
     <button class="btn primary" id="aSave">Save</button>`,p=>{
@@ -1746,13 +1770,13 @@ function addrNewSheet(){ // a day with no address card yet: make one, matched on
       if(!ja&&!en){toast("Add an address");return}
       const stay=d.hotel||en||ja; // linked by the day's Stay; a day with no Stay gets the address as its Stay
       const card={id:"a"+uid().slice(0,6),label:stay,nameJa:stay,match:stay,ja,en,tel};
-      if(await write(async()=>{ const b=writeBatch(fs); b.update(doc(fs,"meta/trip"),{addresses:[...(S.meta.addresses||[]),card]}); if(stay!==d.hotel) b.update(doc(fs,"days/"+d.id),{hotel:stay}); await b.commit(); },"Saved",["Added hotel address",stay])) closeSheet(); };
+      if(await write(async()=>{ const b=writeBatch(fs); b.update(doc(fs,TP+"meta/trip"),{addresses:[...(S.meta.addresses||[]),card]}); if(stay!==d.hotel) b.update(doc(fs,TP+"days/"+d.id),{hotel:stay}); await b.commit(); },"Saved",["Added hotel address",stay])) closeSheet(); };
   });
 }
 function addrEditSheet(id){
   const L=S.meta.addresses||[]; const a=L.find(x=>x.id===id); if(!a) return;
   openSheet("Edit address",`
-    <div class="f"><label for="aJa">Address in Japanese</label><textarea id="aJa" style="min-height:70px">${esc(a.ja||"")}</textarea><span class="hint">Copy it from the booking confirmation, or from Google Maps with the language set to Japanese.</span></div>
+    <div class="f"><label for="aJa">Address in ${T.cur==="JPY"?"Japanese":"the local language"}</label><textarea id="aJa" style="min-height:70px">${esc(a.ja||"")}</textarea><span class="hint">Copy it from the booking confirmation, or from Google Maps with the language set to ${T.cur==="JPY"?"Japanese":"the local language"}.</span></div>
     <div class="f"><label for="aEn">Address in English</label><input id="aEn" value="${esc(a.en||"")}"><span class="hint">Used for the Google Maps button.</span></div>
     <div class="f"><label for="aTel">Phone (optional)</label><input id="aTel" inputmode="tel" value="${esc(a.tel||"")}"></div>
     <button class="btn primary" id="aSave">Save</button>`,p=>{
@@ -1777,7 +1801,7 @@ function walletView(id){
     <div class="f"><label for="wDay">Day</label><select id="wDay"><option value="">Whole trip</option>${[...new Set(S.days.map(x=>x.date))].sort().map(dt=>`<option value="${esc(dt)}" ${dt===w.day?"selected":""}>${esc(fmtDate(dt))} · ${esc((S.days.find(x=>x.date===dt)||{}).city||"")}</option>`).join("")}</select></div>
     ${visPicker(w.vis)}<div class="row"><button class="btn small primary" id="wVis">Save</button><div class="spacer"></div><button class="btn small danger" id="wDel">Delete</button></div>`:""}`,p=>{ visWire(p);
     const vb=$("#wVis",p); if(vb) vb.onclick=async()=>{ const vis=visRead(p), title=$("#wTitle",p).value.trim()||w.title, day=$("#wDay",p).value;
-      if(await write(async()=>{ const b=writeBatch(fs); b.update(doc(fs,"wallet/"+id),{vis,title,day}); b.update(doc(fs,"files/"+w.assetId),{vis}); await b.commit(); },"Saved",["Edited ticket",title+(day?" · "+fmtDate(day):"")+" · "+(vis.includes("all")?"everyone":vis.map(pname).join(", "))])) closeSheet(); };
+      if(await write(async()=>{ const b=writeBatch(fs); b.update(doc(fs,TP+"wallet/"+id),{vis,title,day}); b.update(doc(fs,TP+"files/"+w.assetId),{vis}); await b.commit(); },"Saved",["Edited ticket",title+(day?" · "+fmtDate(day):"")+" · "+(vis.includes("all")?"everyone":vis.map(pname).join(", "))])) closeSheet(); };
     fileURL(w.assetId).then(f=>{ const b=$("#wBody",p); if(!b) return;
       if(!f){ b.textContent="This file is missing. Upload it again."; return; }
       b.innerHTML=f.type.startsWith("image")?`<img src="${f.url}" alt="${esc(w.title)}" style="width:100%;border-radius:10px;border:1px solid var(--line);background:#fff">`:`<a class="btn" href="${f.url}" target="_blank" rel="noopener">Open PDF ↗</a>`;
@@ -1850,12 +1874,12 @@ function walletAdd(){
 function budgetSheet(){
   const me=myPerson(); if(!me) return;
   const tr=rateFor(todayJST());
-  let cur=ls.get("budgetCur_"+me.id,"JPY");
-  const yv=ls.get("budget_"+me.id,"186000"), rv=ls.get("budgetRM_"+me.id,"");
+  let cur=ls.get(tkey("budgetCur_"+me.id),"JPY");
+  const yv=ls.get(tkey("budget_"+me.id),T.id==="japan"?"186000":""), rv=ls.get(tkey("budgetRM_"+me.id),"");
   openSheet("My budget",`
-    <div class="seg" role="group" id="bCur"><button type="button" data-v="MYR" aria-pressed="${cur==="MYR"}">Ringgit RM</button><button type="button" data-v="JPY" aria-pressed="${cur==="JPY"}">Yen ¥</button></div>
+    <div class="seg" role="group" id="bCur"><button type="button" data-v="MYR" aria-pressed="${cur==="MYR"}">Ringgit RM</button><button type="button" data-v="JPY" aria-pressed="${cur==="JPY"}">${CNC()} ${CST()}</button></div>
     <div class="f" id="bMYR" ${cur==="JPY"?"hidden":""}><label for="bRM">Budget for the trip (RM)</label><input id="bRM" inputmode="decimal" placeholder="e.g. 5000" value="${esc(rv)}"></div>
-    <div class="f" id="bJPY" ${cur==="MYR"?"hidden":""}><label for="bVal">Budget for the trip (¥)</label><input id="bVal" inputmode="numeric" value="${esc(yv)}"></div>
+    <div class="f" id="bJPY" ${cur==="MYR"?"hidden":""}><label for="bVal">Budget for the trip (${CST()})</label><input id="bVal" inputmode="numeric" value="${esc(yv)}"></div>
     <div class="small muted" id="bConv"></div>
     <div class="hint">Count everything you want this budget to cover, e.g. your share of hotels and tickets too. It's tracked in the currency you pick: an RM budget goes down by your RM share of each expense. Saved on this phone only.</div>
     <button class="btn primary" id="bSave">Save</button>`,p=>{
@@ -1868,9 +1892,9 @@ function budgetSheet(){
       $("#bJPY",p).hidden=cur!=="JPY"; $("#bMYR",p).hidden=cur!=="MYR"; conv(); });
     $("#bRM",p).addEventListener("input",conv); $("#bVal",p).addEventListener("input",conv); conv();
     $("#bSave",p).onclick=()=>{
-      if(cur==="JPY"){ const v=num("#bVal"); if(!(v>0)){toast("Enter an amount in yen");return} ls.set("budget_"+me.id,String(Math.round(v))); }
-      else { const a=num("#bRM"); if(!(a>0)){toast("Enter an amount in ringgit");return} ls.set("budgetRM_"+me.id,String(Math.round(a*100)/100)); }
-      ls.set("budgetCur_"+me.id,cur); closeSheet(); render(); toast("Budget saved on this phone"); };
+      if(cur==="JPY"){ const v=num("#bVal"); if(!(v>0)){toast("Enter an amount in "+CN());return} ls.set(tkey("budget_"+me.id),String(Math.round(v))); }
+      else { const a=num("#bRM"); if(!(a>0)){toast("Enter an amount in ringgit");return} ls.set(tkey("budgetRM_"+me.id),String(Math.round(a*100)/100)); }
+      ls.set(tkey("budgetCur_"+me.id),cur); closeSheet(); render(); toast("Budget saved on this phone"); };
   });
 }
 function shopSheet(id){
@@ -1879,7 +1903,7 @@ function shopSheet(id){
   openSheet(id?"Edit item":"Add to shopping list",`
     <div class="f"><label for="sText">What</label><input id="sText" value="${esc(x.text)}" placeholder="e.g. Pokémon card booster box"></div>
     <div class="grid2"><div class="f"><label for="sWhere">Where</label><input id="sWhere" list="sPlaces" value="${esc(x.where||"")}" placeholder="e.g. Don Quijote"><datalist id="sPlaces">${places.map(w=>`<option value="${esc(w)}">`).join("")}</datalist></div>
-      <div class="f"><label for="sPrice">Price (¥, optional)</label><input id="sPrice" inputmode="numeric" value="${esc(x.price||"")}"></div></div>
+      <div class="f"><label for="sPrice">Price (${CST()}, optional)</label><input id="sPrice" inputmode="numeric" value="${esc(x.price||"")}"></div></div>
     <div class="f"><span class="lab">For</span><div class="pick" id="sFor"><button type="button" data-v="" aria-pressed="${!tg.length}">Whole group</button>${S.people.map(p=>`<button type="button" data-v="${esc(p.id)}" aria-pressed="${tg.includes(p.id)}">${esc(p.name)}</button>`).join("")}</div><span class="hint">Tag one or more people, e.g. a gift you and a friend are splitting.</span></div>
     <div class="f"><label for="sNote">Note (optional)</label><input id="sNote" value="${esc(x.note||"")}" placeholder="Size, colour, which flavour…"></div>
     <div class="f"><span class="lab">Photo (optional)</span><div class="row" style="align-items:center;gap:10px">
@@ -1940,8 +1964,8 @@ function expenseSheet(id,focusBank){
   const rr=rateFor(e.date); if(!id&&rr) e.rate100=rr.rate100;
   openSheet(id?"Edit spending":"Add spending",`
     <div class="f"><label for="eTitle">What</label><input id="eTitle" value="${esc(e.title)}" placeholder="e.g. Ichiran ramen"></div>
-    <div class="seg" role="group" id="eCur"><button type="button" data-v="JPY" aria-pressed="${!isRM(e)}">Paid in yen ¥</button><button type="button" data-v="MYR" aria-pressed="${isRM(e)}">Charged in ringgit RM</button></div>
-    <div class="grid2"><div class="f"><label for="eYen" id="eAmtLab">${isRM(e)?"Amount (RM)":"Amount (¥)"}</label><input id="eYen" inputmode="decimal" value="${esc(isRM(e)?(e.rm||""):e.yen)}" placeholder="0"></div>
+    <div class="seg" role="group" id="eCur"><button type="button" data-v="JPY" aria-pressed="${!isRM(e)}">Paid in ${CN()} ${CST()}</button><button type="button" data-v="MYR" aria-pressed="${isRM(e)}">Charged in ringgit RM</button></div>
+    <div class="grid2"><div class="f"><label for="eYen" id="eAmtLab">${isRM(e)?"Amount (RM)":"Amount ("+CST()+")"}</label><input id="eYen" inputmode="decimal" value="${esc(isRM(e)?(e.rm||""):e.yen)}" placeholder="0"></div>
       <div class="f"><label for="eDate">Date</label><input id="eDate" type="date" value="${esc(e.date)}"></div></div>
     <div class="f"><span class="lab">Category</span><div class="pick" id="eCat">${CATS.map(c=>`<button type="button" data-v="${c}" aria-pressed="${e.cat===c}">${c}</button>`).join("")}</div></div>
     <div class="grid2"><div class="f" id="ePaidWrap"><label for="ePaid">${e.treat?"Whose treat":"Paid by"}</label><select id="ePaid">${S.people.map(p=>`<option value="${esc(p.id)}" ${p.id===e.paidBy?"selected":""}>${esc(p.name)}</option>`).join("")}</select></div>
@@ -1949,7 +1973,7 @@ function expenseSheet(id,focusBank){
     <div class="seg" role="group" id="eTreat"><button type="button" data-v="split" aria-pressed="${!e.treat&&!e.each}">One person paid</button><button type="button" data-v="each" aria-pressed="${!!e.each}">Each paid own</button><button type="button" data-v="treat" aria-pressed="${!!e.treat}">🎁 Treat</button></div>
     <div class="f"><span class="lab" id="eSplitLab">${e.treat?"Who it's for":"Split between"}</span><div class="pick" id="eSplit">${S.people.map(p=>`<button type="button" data-v="${esc(p.id)}" aria-pressed="${e.split.includes(p.id)}">${esc(p.name)}</button>`).join("")}</div></div>
     <div class="f" id="eSetWrap"><span class="lab">Paid back ✅</span><div class="pick" id="eSettled">${S.people.map(p=>`<button type="button" data-v="${esc(p.id)}" aria-pressed="${!!e.settled||(e.settledBy||[]).includes(p.id)}">${esc(p.name)}</button>`).join("")}</div><span class="hint" id="eSetHint"></span></div>
-    <div class="grid2" id="eFx"><div class="f"><label for="eRate">Rate (RM per ¥100)</label><input id="eRate" inputmode="decimal" value="${esc(e.rate100)}" placeholder="e.g. 2.95"><span class="hint" id="eRateHint"></span></div>
+    <div class="grid2" id="eFx"><div class="f"><label for="eRate">Rate (RM per ${CS()}100)</label><input id="eRate" inputmode="decimal" value="${esc(e.rate100)}" placeholder="e.g. 2.95"><span class="hint" id="eRateHint"></span></div>
       <div class="f" id="eBankWrap"><label for="eBank">Bank charged (RM)</label><input id="eBank" inputmode="decimal" value="${esc(e.bank||"")}" placeholder="Fill in later"><span class="hint">From your bank app.</span></div></div>
     <div class="hint">Only the people in the split, whoever paid and the Owner can see this.</div>
     <div class="card small" id="ePrev"></div>
@@ -1966,13 +1990,13 @@ function expenseSheet(id,focusBank){
       $("#eSettled",p).querySelectorAll("button").forEach(b=>b.hidden=!oth.includes(b.dataset.v));
       $("#eSetHint",p).textContent=`Tick whoever has paid ${pname($("#ePaid",p).value)} back. They drop out of Who owes who; their share still counts in their budget.`;
       const backN=treat||each?0:oth.filter(x=>val("#eSettled").includes(x)).length, settled=backN>0&&backN===oth.length, backTxt=settled?", all paid back":backN?`, ${backN} of ${oth.length} paid back`:"";
-      const cur=val("#eCur")[0]||"JPY"; $("#eFx",p).hidden=cur==="MYR"; $("#eAmtLab",p).textContent=cur==="MYR"?"Amount (RM)":"Amount (¥)";
+      const cur=val("#eCur")[0]||"JPY"; $("#eFx",p).hidden=cur==="MYR"; $("#eAmtLab",p).textContent=cur==="MYR"?"Amount (RM)":"Amount ("+CST()+")";
       const payer=pname($("#ePaid",p).value);
       if(cur==="MYR"){ const a=num($("#eYen",p).value), sp=val("#eSplit").length||1; $("#ePrev",p).innerHTML=a?`${rm(a)} charged in ringgit, no conversion<br><span class="muted">${treat?`${esc(payer)}'s treat: all of it counts as ${esc(payer)}'s spending, nobody owes anything`:each?`${rm(a/sp)} each, everyone paid their own part, nobody owes anything`:`${rm(a/sp)} each for ${sp} ${sp>1?"people":"person"}${backTxt}`}</span>`:`<span class="muted">Enter the ringgit amount, e.g. a hotel or ticket you booked online</span>`; return; }
       const y=num($("#eYen",p).value), r=num($("#eRate",p).value), b=num($("#eBank",p).value), card=val("#eMeth")[0]==="card";
       $("#eBankWrap",p).hidden=!card;
       const ev=r?y*r/100:null; const sp=val("#eSplit").length||1;
-      $("#ePrev",p).innerHTML= y? `${yen(y)} ${ev!=null?`≈ <strong>${rm(ev)}</strong> at the day's rate`:"(no rate yet)"}${card&&b&&ev?` · bank ${rm(b)} <span class="${b>ev?"neg":"pos"}">(${b>ev?"+":""}${((b-ev)/ev*100).toFixed(1)}%)</span>`:""}<br><span class="muted">${treat?`${esc(payer)}'s treat: all of it counts as ${esc(payer)}'s spending, nobody owes anything`:each?`${rm((card&&b?b:(ev||0))/sp)} each, everyone paid their own part, nobody owes anything`:`${rm((card&&b?b:(ev||0))/sp)} each for ${sp} ${sp>1?"people":"person"}${backTxt}`}</span>`:`<span class="muted">Enter the yen amount to see the ringgit.</span>`;
+      $("#ePrev",p).innerHTML= y? `${yen(y)} ${ev!=null?`≈ <strong>${rm(ev)}</strong> at the day's rate`:"(no rate yet)"}${card&&b&&ev?` · bank ${rm(b)} <span class="${b>ev?"neg":"pos"}">(${b>ev?"+":""}${((b-ev)/ev*100).toFixed(1)}%)</span>`:""}<br><span class="muted">${treat?`${esc(payer)}'s treat: all of it counts as ${esc(payer)}'s spending, nobody owes anything`:each?`${rm((card&&b?b:(ev||0))/sp)} each, everyone paid their own part, nobody owes anything`:`${rm((card&&b?b:(ev||0))/sp)} each for ${sp} ${sp>1?"people":"person"}${backTxt}`}</span>`:`<span class="muted">Enter the ${CN()} amount to see the ringgit.</span>`;
     };
     const syncRate=()=>{ const d=$("#eDate",p).value; const rr=rateFor(d); const h=$("#eRateHint",p);
       if(!rateTouched&&rr) $("#eRate",p).value=rr.rate100;
@@ -1985,11 +2009,11 @@ function expenseSheet(id,focusBank){
     syncRate();
     if(focusBank) setTimeout(()=>{const b=$("#eBank",p); if(b){b.scrollIntoView({block:"center"}); b.focus({preventScroll:true});}},120);
     $("#eSave",p).onclick=async()=>{
-      const cur=val("#eCur")[0]||"JPY"; const y=num($("#eYen",p).value); if(!y){toast(cur==="MYR"?"Enter the amount in ringgit":"Enter the amount in yen");return}
+      const cur=val("#eCur")[0]||"JPY"; const y=num($("#eYen",p).value); if(!y){toast(cur==="MYR"?"Enter the amount in ringgit":"Enter the amount in "+CN());return}
       const split=val("#eSplit"); if(!split.length){toast("Pick at least one person to split with");return}
       const date=$("#eDate",p).value||todayJST(); const r=num($("#eRate",p).value); const method=val("#eMeth")[0]||"card";
       const base={title:$("#eTitle",p).value.trim(),date,cat:val("#eCat")[0]||"Other",paidBy:val("#eTreat")[0]==="each"?(split.includes((myPerson()||{}).id)?myPerson().id:split[0]):$("#ePaid",p).value,split,method,treat:val("#eTreat")[0]==="treat",each:val("#eTreat")[0]==="each",settled:false,settledBy:$("#eSetWrap",p).hidden?[]:val("#eSettled").filter(x=>split.includes(x)&&x!==$("#ePaid",p).value),createdAt:e.createdAt||Date.now(),by:e.by||S.myId};
-      const doc=cur==="MYR"?{...base,cur:"MYR",rm:Math.round(y*100)/100,yen:null,rate100:null,bank:null}:{...base,cur:"JPY",yen:Math.round(y),rate100:r||null,bank:method==="card"?(num($("#eBank",p).value)||null):null};
+      const doc=cur==="MYR"?{...base,cur:"MYR",rm:Math.round(y*100)/100,yen:null,rate100:null,bank:null}:{...base,cur:T.cur,yen:T.dec?Math.round(y*100)/100:Math.round(y),rate100:r||null,bank:method==="card"?(num($("#eBank",p).value)||null):null};
       const ok=await write(async()=>{
         if(id) await S.db.doc("expenses/"+id).set(doc); else await S.db.collection("expenses").add(doc);
         if(cur!=="MYR"&&r&&!S.rates[date]) await S.db.doc("rates/"+date).set({rate100:r,source:"Entered with spending",setAt:Date.now()});
@@ -2004,9 +2028,9 @@ function rateSheet(){
   const date=S.rateDate||todayJST(); const cur=S.rates[date]||{};
   const PRESET=["Google","Wise","Money changer"]; const curSrc=cur.source||"Google"; const isOther=!PRESET.includes(curSrc);
   openSheet("Rate for "+fmtDate(date),`
-    <div class="row"><a class="btn small plain" href="https://www.google.com/search?q=100+JPY+to+MYR" target="_blank" rel="noopener">Open Google ↗</a><a class="btn small plain" href="https://wise.com/gb/currency-converter/jpy-to-myr-rate?amount=100" target="_blank" rel="noopener">Open Wise ↗</a></div>
+    <div class="row"><a class="btn small plain" href="https://www.google.com/search?q=100+${T.cur}+to+MYR" target="_blank" rel="noopener">Open Google ↗</a><a class="btn small plain" href="https://wise.com/gb/currency-converter/${T.cur.toLowerCase()}-to-myr-rate?amount=100" target="_blank" rel="noopener">Open Wise ↗</a></div>
     <button class="btn small" type="button" id="rFetch">Get today's rate automatically</button>
-    <div class="f"><label for="rVal">RM per ¥100</label><input id="rVal" inputmode="decimal" value="${esc(cur.rate100||"")}" placeholder="e.g. 2.95"><span class="hint">Google and Wise both show ¥100 → RM. Type the RM number.</span></div>
+    <div class="f"><label for="rVal">RM per ${CS()}100</label><input id="rVal" inputmode="decimal" value="${esc(cur.rate100||"")}" placeholder="e.g. 2.95"><span class="hint">Google and Wise both show ${CS()}100 → RM. Type the RM number.</span></div>
     <div class="f"><span class="lab">Source</span><div class="pick" id="rSrc">${[...PRESET,"Other"].map(s=>`<button type="button" data-v="${s}" aria-pressed="${s==="Other"?isOther:curSrc===s}">${s}</button>`).join("")}</div>
       <input id="rOther" placeholder="Which source? e.g. Maybank, airport counter" value="${esc(isOther?curSrc:"")}" ${isOther?"":"hidden"} style="margin-top:8px;width:100%;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 12px;font-size:16px"></div>
     <label class="row small" style="font-weight:600"><input type="checkbox" id="rApply" checked style="width:18px;height:18px;accent-color:var(--accent)"> Also update this day's spending that used another rate</label>
@@ -2019,14 +2043,14 @@ function rateSheet(){
       $("#rSrc",p).querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.v==="Other")));
       const o=$("#rOther",p); o.hidden=false; o.value=lr.source; };
     $("#rSave",p).onclick=async()=>{
-      const r=parseFloat($("#rVal",p).value.replace(/[^\d.]/g,"")); if(!(r>0)){toast("Enter the RM amount for ¥100");return}
+      const r=parseFloat($("#rVal",p).value.replace(/[^\d.]/g,"")); if(!(r>0)){toast("Enter the RM amount for "+CS()+"100");return}
       let src=($("#rSrc",p).querySelector('[aria-pressed="true"]')||{}).dataset?.v||"Google";
       if(src==="Other"){ src=$("#rOther",p).value.trim(); if(!src){toast("Type which source you used");return} }
       const apply=$("#rApply",p).checked;
       const ok=await write(async()=>{
         await S.db.doc("rates/"+date).set({rate100:r,source:src,setAt:Date.now()});
         if(apply) for(const e of S.expenses.filter(x=>x.date===date&&x.rate100!==r)) await S.db.doc("expenses/"+e.id).update({rate100:r});
-      },"Rate saved",["Saved rate",fmtDate(date)+": RM "+r+" per ¥100 ("+src+")"]);
+      },"Rate saved",["Saved rate",fmtDate(date)+": RM "+r+" per "+CS()+"100 ("+src+")"]);
       if(ok) closeSheet();
     };
   });
@@ -2093,10 +2117,11 @@ function personSheet(id){
 document.addEventListener("click",async ev=>{
   const t=ev.target;
   if(t.closest("[data-stop]")) return;
+  if(t.closest("[data-trips]")){ if(S.authUser) tripsSheet(); return; }
   if(t.closest("#roleChip")){ if(S.member){S.tab="trip";ls.set("tab","trip");render();window.scrollTo(0,0);} return; }
   const tab=t.closest("nav.tabs button"); if(tab){S.tab=tab.dataset.tab;ls.set("tab",S.tab);render();window.scrollTo(0,0);return}
   if(t.closest("#sheetRoot")) return;
-  const day=t.closest("[data-day]"); if(day){S.dayId=day.dataset.day;ls.set("day",S.dayId);render(); return}
+  const day=t.closest("[data-day]"); if(day){S.dayId=day.dataset.day;ls.set(tkey("day"),S.dayId);render(); return}
   const wpb=t.closest("[data-wp]"); if(wpb){ ev.preventDefault(); ev.stopPropagation(); wpSheet(wpb.dataset.wp,wpb.dataset.wpname); return; }
   if(t.closest(".mv")) return;
   const shotb=t.closest("[data-shot]"); if(shotb){ const img=shotb.querySelector("img"); if(shotb.dataset.shot) photoSheet(shotb.dataset.shot.split(","),shotb.dataset.ptitle,img&&img.src); return; }
@@ -2132,24 +2157,26 @@ document.addEventListener("click",async ev=>{
     case "editBudget": budgetSheet(); break;
     case "pickMe": { const pid=a.dataset.pid; if(claimedBy(pid)){toast("Someone else already picked that name");break}
       if(myPerson()&&!S.isOwner){toast("Ask the Owner to change your name");break}
-      try{ const b=writeBatch(fs); b.set(doc(fs,"claims/"+pid),{uid:S.myId}); b.update(doc(fs,"members/"+S.myId),{personId:pid}); await b.commit();
+      try{ const b=writeBatch(fs); b.set(doc(fs,TP+"claims/"+pid),{uid:S.myId}); b.update(doc(fs,TP+"members/"+S.myId),{personId:pid}); await b.commit();
         toast("You're "+pname(pid)); closeSheet();
         try{ S.db.collection("audit").add({at:Date.now(),uid:S.myId,who:pname(pid),a:"Picked their name",t:pname(pid)}).catch(()=>{}); }catch(e){}
       }catch(e){ toast("That name was just taken. Pick another, or ask the Owner."); }
       break; }
     case "addMe": { const inp=a.closest(".f").querySelector("#meNew"); const name=(inp.value||"").trim(); if(!name){toast("Type your name");break}
       if(S.people.some(p=>p.name.trim().toLowerCase()===name.toLowerCase())){toast("That name's already on the list — pick it instead");break}
-      const ref=doc(collection(fs,"people"));
-      const ok=await write(async()=>{ const b=writeBatch(fs); b.set(ref,{name,order:Math.max(0,...S.people.map(x=>x.order||0))+1,by:S.myId}); b.set(doc(fs,"claims/"+ref.id),{uid:S.myId}); b.update(doc(fs,"members/"+S.myId),{personId:ref.id}); await b.commit(); },"Added you as "+name,["Added themselves",name]);
+      const ref=doc(collection(fs,TP+"people"));
+      const ok=await write(async()=>{ const b=writeBatch(fs); b.set(ref,{name,order:Math.max(0,...S.people.map(x=>x.order||0))+1,by:S.myId}); b.set(doc(fs,TP+"claims/"+ref.id),{uid:S.myId}); b.update(doc(fs,TP+"members/"+S.myId),{personId:ref.id}); await b.commit(); },"Added you as "+name,["Added themselves",name]);
       if(ok) closeSheet(); break; }
     case "editNick": { const m=S.member||{};
       openSheet("Your name",`<div class="f"><label for="nk">Name shown to others</label><input id="nk" maxlength="30" value="${esc(m.nick||m.name||"")}"><span class="hint">Instead of your Google account name${m.name?` (${esc(m.name)})`:""}. Leave empty to use that.</span></div><button class="btn primary" id="nkSave">Save</button>`,p=>{
         $("#nkSave",p).onclick=async()=>{ const v=$("#nk",p).value.trim().slice(0,30); const nick=(v&&v!==m.name)?v:null;
           if(await write(()=>S.db.doc("members/"+S.myId).update({nick}),"Name saved",["Changed their name",mname({...m,nick})])) closeSheet(); };
       }); break; }
-    case "skipWho": ls.set("whoSkip:"+S.myId,"1"); render(); break;
+    case "skipWho": ls.set(tkey("whoSkip:"+S.myId),"1"); render(); break;
     case "changeWho": openSheet("Which one is you?",whoPicker()); break;
     case "signIn": doSignIn(); break;
+    case "trips": tripsSheet(); break;
+    case "tripSettings": tripSettingsSheet(); break;
     case "signOut": signOut(auth).then(()=>location.reload()); break;
     case "setupOwner": setupOwner(); break;
     case "importData": importData(); break;
@@ -2157,15 +2184,15 @@ document.addEventListener("click",async ev=>{
     case "newInvite": newInvite(a.dataset.role); break;
     case "exportTrip": exportTrip(); break;
     case "fcAdd": { const me=myPerson(); if(!me) break; const n=($("#fcN")||{}).value||"", y=parseFloat((($("#fcY")||{}).value||"").replace(/[^\d.]/g,""));
-      if(!n.trim()||!(y>0)){ toast("Add a name and a ¥ amount"); break; } const F=fcGet(me.id); F.lines=[...(F.lines||[]),{n:n.trim(),y}]; fcSet(me.id,F); render(); break; }
+      if(!n.trim()||!(y>0)){ toast("Add a name and a "+CST()+" amount"); break; } const F=fcGet(me.id); F.lines=[...(F.lines||[]),{n:n.trim(),y}]; fcSet(me.id,F); render(); break; }
     case "mvpPreview": mvpPreview(); break;
-    case "mvpHide": write(()=>deleteDoc(doc(fs,"meta/awards")),"MVPs hidden",["Hid the trip MVPs",""]); break;
+    case "mvpHide": write(()=>deleteDoc(doc(fs,TP+"meta/awards")),"MVPs hidden",["Hid the trip MVPs",""]); break;
     case "importUpdate": importUpdate(); break;
     case "shareInvite": shareInvite(a.dataset.link,a.dataset.role,a); break;
     case "copyInvite": { const v=a.dataset.link; try{await navigator.clipboard.writeText(v);toast("Invite link copied")}catch(e){toast("Copy the link from the box")} break; }
     case "resetInvite": { const r=a.dataset.role; const old=S.invites.filter(x=>x.role===r);
       if(a.dataset.armed!=="1"){ a.dataset.armed="1"; a.textContent="Tap again to reset"; setTimeout(()=>{ if(a.isConnected){a.dataset.armed="";a.textContent="Reset link"} },3000); break; }
-      await write(async()=>{ const b=writeBatch(fs); old.forEach(x=>b.delete(doc(fs,"invites/"+x.id))); await b.commit(); },null,["Reset invite link",ROLE_LABEL[r]]);
+      await write(async()=>{ const b=writeBatch(fs); old.forEach(x=>b.delete(doc(fs,TP+"invites/"+x.id))); await b.commit(); },null,["Reset invite link",ROLE_LABEL[r]]);
       newInvite(r); break; }
     case "delInvite": write(()=>S.db.doc("invites/"+a.dataset.code).delete(),"Invite cancelled",["Cancelled invite",a.dataset.code]); break;
     case "memberRole": memberSheet(a.dataset.uid); break;
@@ -2211,6 +2238,7 @@ document.addEventListener("pointerdown",ev=>{
 });
 document.addEventListener("keydown",ev=>{
   if(ev.key==="Escape"&&$("#sheet")) closeSheet();
+  if((ev.key==="Enter"||ev.key===" ")&&ev.target.matches("[data-trips]")&&S.authUser){ev.preventDefault();tripsSheet();}
   if((ev.key==="Enter"||ev.key===" ")&&ev.target.matches("[data-item]")){ev.preventDefault();itemSheet(S.dayId,+ev.target.dataset.item)}
 });
 document.addEventListener("toggle",ev=>{ if(ev.target.matches&&ev.target.matches("[data-donebox]")) S.showDone=ev.target.open; },true);
@@ -2224,11 +2252,88 @@ document.addEventListener("change",async ev=>{
 });
 document.addEventListener("input",ev=>{ if(ev.target.id==="cvY"){ S.cv=ev.target.value.replace(/[^\d.]/g,""); const tr=rateFor(todayJST()); const o=$("#cvR"); if(o) o.textContent=(S.cv&&tr)?rm(parseFloat(S.cv)*tr.rate100/100):"RM —"; return; } if(ev.target.id==="accentPick"){ document.documentElement.style.setProperty("--accent",hueHex(+ev.target.value)) } });
 
+
+/* ---------- trips: list, switch, create ---------- */
+let attachTrip=()=>{};
+async function addMyTrip(id){ const r=rdoc("userTrips/"+S.myId); const sn=await getDoc(r); const ids=sn.exists()?(sn.data().ids||[]):[]; if(!ids.includes(id)) await setDoc(r,{ids:[...ids,id]}); }
+async function loadTrips(){ const u=S.authUser; if(!u) return; const out=[];
+  try{ const m=await getDoc(rdoc("members/"+u.uid)); if(m.exists()){ let t={id:"japan",name:JAPAN.name,sub:"",cur:"JPY"}; try{ const mt=await getDoc(rdoc("meta/trip")); if(mt.exists()){ t.name=mt.data().name||t.name; t.sub=mt.data().subtitle||""; } }catch(e){} out.push(t); } }catch(e){}
+  try{ const ut=await getDoc(rdoc("userTrips/"+u.uid)); for(const id of (ut.exists()?(ut.data().ids||[]):[])){ try{ const t=await getDoc(rdoc("trips/"+id)); if(t.exists()) out.push({id,...t.data()}); }catch(e){} } }catch(e){}
+  S.trips=out; S.tripsLoaded=true; render(); if($("#tripList")) tripsSheet(); }
+function switchTrip(id){ closeSheet(); if(id===T.id) return; history.replaceState(null,"",SHARE_URL); S.invite=null; S.inviteRole=undefined;
+  setTrip(id==="japan"?JAPAN:{id,...(S.trips||[]).find(x=>x.id===id)}); S.tab="plan"; ls.set("tab","plan"); window.scrollTo(0,0); attachTrip(); }
+function tripsSheet(){
+  const L=S.trips||[];
+  openSheet("Your trips",`<div class="list" id="tripList">${L.map(t=>`<button class="li tap" data-trip="${esc(t.id)}"><div class="main"><div class="ti">${esc(t.name||"Trip")} ${t.id===T.id?`<span class="tag">Open</span>`:""}</div><div class="sub">${esc(t.id==="japan"?(t.sub||""):tripSubOf(t))}${t.cur?" · "+esc(t.cur):""}</div></div></button>`).join("")||`<div class="muted small">${S.tripsLoaded?"No trips yet.":"Loading…"}</div>`}</div>
+    <button class="btn primary" id="ntOpen">+ New trip</button>
+    <div class="hint">Each trip has its own plan, spending, lists, people and invite links.</div>`,p=>{
+    p.querySelectorAll("[data-trip]").forEach(b=>b.onclick=()=>switchTrip(b.dataset.trip));
+    $("#ntOpen",p).onclick=()=>newTripSheet(); });
+}
+function newTripSheet(){
+  openSheet("New trip",`
+    <div class="f"><label for="ntName">Trip name</label><input id="ntName" maxlength="60" placeholder="e.g. Iceland Ring Road"></div>
+    <div class="f"><label for="ntCur">Where</label><select id="ntCur">${CURRENCIES.map(c=>`<option value="${c[0]}">${esc(c[5])} · ${c[0]}</option>`).join("")}</select><span class="hint">Sets the money (spending in that currency and RM) and the time zone for "today".</span></div>
+    <label class="row small" style="gap:8px;align-items:center"><input type="checkbox" id="ntUndated"> Dates not fixed yet</label>
+    <div class="grid2" id="ntDates"><div class="f"><label for="ntStart">First day</label><input type="date" id="ntStart"></div><div class="f"><label for="ntEnd">Last day</label><input type="date" id="ntEnd"></div></div>
+    <div class="f" id="ntLen" hidden><label for="ntDays">How many days</label><input id="ntDays" inputmode="numeric" value="7"><span class="hint">Days show as Day 1, Day 2… until you set the dates in the Trip tab.</span></div>
+    <button class="btn primary" id="ntGo">Create trip</button>
+    <div class="hint">You'll be the Owner. Invite people from the Trip tab once it's made.</div>`,p=>{
+    $("#ntUndated",p).onchange=e=>{ const u=e.target.checked; $("#ntDates",p).hidden=u; $("#ntLen",p).hidden=!u; };
+    $("#ntGo",p).onclick=async()=>{ const b=$("#ntGo",p); if(b.disabled) return;
+      const name=$("#ntName",p).value.trim(), cur=$("#ntCur",p).value, undated=$("#ntUndated",p).checked;
+      const start=$("#ntStart",p).value, end=$("#ntEnd",p).value, days=parseInt($("#ntDays",p).value,10);
+      if(!name){ toast("Give the trip a name"); return; }
+      if(undated&&!(days>=1&&days<=60)){ toast("Number of days: 1 to 60"); return; }
+      if(!undated&&(!start||!end||end<start)){ toast("Pick the first and last day, or tick Dates not fixed yet"); return; }
+      if(!undated&&Math.round((Date.parse(end)-Date.parse(start))/864e5)+1>60){ toast("Up to 60 days per trip"); return; }
+      b.disabled=true; b.textContent="Making the trip…";
+      try{ const t=await createTrip({name,cur,undated,start,end,days}); S.trips=[...(S.trips||[]),t]; toast("Trip created"); switchTrip(t.id); loadTrips(); }
+      catch(e){ console.warn("new trip",e); toast("Couldn't create the trip: "+(e.code||e.message||"try again")); b.disabled=false; b.textContent="Create trip"; } };
+  });
+}
+async function createTrip(o){
+  const c=CURRENCIES.find(x=>x[0]===o.cur)||CURRENCIES[0];
+  const id=Array.from(crypto.getRandomValues(new Uint8Array(10)),b=>"abcdefghjkmnpqrstuvwxyz23456789"[b%31]).join("");
+  let start=o.start, end=o.end, n;
+  if(o.undated){ n=o.days; start="2001-01-01"; end=addDays(start,n-1); } else n=Math.round((Date.parse(end)-Date.parse(start))/864e5)+1;
+  const trip={name:o.name,cur:c[0],sym:c[1],curName:c[2],dec:c[3],tz:c[4],start,end,undated:!!o.undated,days:n,createdBy:S.myId,at:Date.now()};
+  const base="trips/"+id+"/";
+  await setDoc(rdoc("trips/"+id),trip);
+  await setDoc(rdoc(base+"config/owner"),{uid:S.myId,at:Date.now()});
+  await setDoc(rdoc(base+"members/"+S.myId),{...profileFields(),role:"admin"});
+  const b=writeBatch(fs);
+  b.set(rdoc(base+"meta/trip"),{name:o.name,subtitle:tripSubOf(trip)});
+  for(let k=0;k<n;k++) b.set(rdoc(base+"days/d"+(k+1)),{date:addDays(start,k),order:k+1,city:"",title:"",hotel:"",items:[],visibleTo:[]});
+  await b.commit();
+  await addMyTrip(id);
+  return {id,...trip,loaded:true};
+}
+function tripSettingsSheet(){
+  if(!S.isOwner||T.id==="japan") return;
+  openSheet(T.undated?"Set the dates":"Trip settings",`
+    <div class="f"><label for="tsName">Trip name</label><input id="tsName" maxlength="60" value="${esc((S.meta||{}).name||T.name)}"></div>
+    <div class="f"><label for="tsStart">First day</label><input type="date" id="tsStart" value="${T.undated?"":esc(T.start||"")}"><span class="hint">${T.undated?"Pick the first day and every day gets its date, in order (Day 1 = the first day).":"Changing it moves every day by the same number of days."}</span></div>
+    <div class="small muted">Money: ${esc(T.cur)} (${esc(CST())}) and RM · time zone ${esc(T.tz)}</div>
+    <button class="btn primary" id="tsSave">Save</button>`,p=>{
+    $("#tsSave",p).onclick=async()=>{ const name=$("#tsName",p).value.trim()||T.name, ns=$("#tsStart",p).value;
+      const upd={name}; let shift=0;
+      if(ns&&(T.undated||ns!==T.start)){ shift=Math.round((Date.parse(ns)-Date.parse(T.start))/864e5); upd.start=ns; upd.end=addDays(T.end,shift); upd.undated=false; }
+      const next={...T,...upd};
+      const ok=await write(async()=>{ const b=writeBatch(fs);
+        if(shift||upd.undated===false) S.days.forEach(d=>b.update(doc(fs,TP+"days/"+d.id),{date:addDays(d.date,shift)}));
+        b.update(rdoc("trips/"+T.id),upd); b.set(doc(fs,TP+"meta/trip"),{name,subtitle:tripSubOf(next)},{merge:true}); await b.commit(); },
+        "Saved",["Changed trip settings",name+(upd.start?" · starts "+plainDate(upd.start):"")]);
+      if(ok){ setTrip(next); closeSheet(); loadTrips(); render(); } };
+  });
+}
 /* ---------- boot ---------- */
 (function boot(){
   const h=(location.hash||"").slice(1);
   S.tab=["plan","spend","todo","notes","trip"].includes(h)?h:ls.get("tab","plan");
-  S.dayId=ls.get("day",null); S.todoView=ls.get("todoView","todo"); S.invRole=ls.get("invRole","traveler"); S.spendView=ls.get("spendView","mine"); S.planMine=ls.get("planMine","1")!=="0"; try{ S.shopFilter=JSON.parse(ls.get("shopFilter","[]"))||[]; }catch(e){ S.shopFilter=[]; }
+  const qs=new URLSearchParams(location.search), qt=qs.get("trip"), want=qt||ls.get("trip","japan");
+  setTrip(want==="japan"?JAPAN:{id:want});
+  S.dayId=ls.get(tkey("day"),null); S.todoView=ls.get("todoView","todo"); S.invRole=ls.get("invRole","traveler"); S.spendView=ls.get("spendView","mine"); S.planMine=ls.get("planMine","1")!=="0"; try{ S.shopFilter=JSON.parse(ls.get("shopFilter","[]"))||[]; }catch(e){ S.shopFilter=[]; }
   render(); setRole();
   const inv=new URLSearchParams(location.search).get("invite"); if(inv) S.invite=inv;
   if(!CONFIGURED){ render(); return; }
@@ -2238,49 +2343,54 @@ document.addEventListener("input",ev=>{ if(ev.target.id==="cvY"){ S.cv=ev.target
     unsubs.push(q.onSnapshot(snap=>{cb(snap.docs.map(d=>({id:d.id,...d.data()}))); render(); },()=>{})); };
   let dataStarted=false;
   const startData=()=>{ if(dataStarted) return; dataStarted=true;
-    if(isViewer()){ unsubs.push(onSnapshot(query(collection(fs,"days"),where("visibleTo","==",[])),sn=>{ S.days=sn.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.order||0)-(b.order||0)); render(); },e=>console.warn("days",e))); sub("people","order",v=>S.people=v);
+    if(isViewer()){ unsubs.push(onSnapshot(query(collection(fs,TP+"days"),where("visibleTo","==",[])),sn=>{ S.days=sn.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.order||0)-(b.order||0)); render(); },e=>console.warn("days",e))); sub("people","order",v=>S.people=v);
       sub("meta",null,v=>{S.meta=v.find(x=>x.id==="trip")||{}; S.seenBase=v.find(x=>x.id==="seenBase")||null;}); sub("claims",null,v=>S.claims=v);
       setTimeout(()=>{S.ready=true; render();},400); return; }
     sub("days","order",v=>{ S.days=v; // Viewers can only load days with visibleTo == [], so every day needs the field (older/imported days may not have it)
-      const miss=S.isOwner?v.filter(d=>!Array.isArray(d.visibleTo)):[]; if(miss.length){ const b=writeBatch(fs); miss.forEach(d=>b.update(doc(fs,"days/"+d.id),{visibleTo:[]})); b.commit().catch(()=>{}); } });
+      const miss=S.isOwner?v.filter(d=>!Array.isArray(d.visibleTo)):[]; if(miss.length){ const b=writeBatch(fs); miss.forEach(d=>b.update(doc(fs,TP+"days/"+d.id),{visibleTo:[]})); b.commit().catch(()=>{}); } });
     sub("notes","order",v=>{S.notes=v; if(S.ready) migrateTransport();}); sub("tasks","order",v=>S.tasks=v);
     sub("people","order",v=>S.people=v); if(S.isOwner) sub("expenses",null,v=>S.expenses=v);
     else { const xp={}; const xm=()=>{ const m=new Map(); Object.values(xp).forEach(a=>a.forEach(x=>m.set(x.id,x))); S.expenses=[...m.values()]; render(); };
-      const xq=(k,cons)=>unsubs.push(onSnapshot(query(collection(fs,"expenses"),...cons),sn=>{ xp[k]=sn.docs.map(d=>({id:d.id,...d.data()})); xm(); },e=>console.warn("expenses",k,e)));
+      const xq=(k,cons)=>unsubs.push(onSnapshot(query(collection(fs,TP+"expenses"),...cons),sn=>{ xp[k]=sn.docs.map(d=>({id:d.id,...d.data()})); xm(); },e=>console.warn("expenses",k,e)));
       xq("by",[where("by","==",S.myId)]); const pid=(S.member||{}).personId;
       if(pid){ xq("split",[where("split","array-contains",pid)]); xq("paid",[where("paidBy","==",pid)]); } }
     sub("rates",null,v=>{S.rates={}; v.forEach(r=>S.rates[r.id]=r)}); sub("meta",null,v=>{S.meta=v.find(x=>x.id==="trip")||{}; S.awards=v.find(x=>x.id==="awards")||null; S.seenBase=v.find(x=>x.id==="seenBase")||null;});
-    if(S.isOwner) sub("wallet","at",v=>{ S.wallet=v; const old=v.filter(w=>!w.vis); if(old.length){ const b=writeBatch(fs); old.forEach(w=>b.update(doc(fs,"wallet/"+w.id),{vis:["all"]})); b.commit().catch(()=>{}); } });
+    if(S.isOwner) sub("wallet","at",v=>{ S.wallet=v; const old=v.filter(w=>!w.vis); if(old.length){ const b=writeBatch(fs); old.forEach(w=>b.update(doc(fs,TP+"wallet/"+w.id),{vis:["all"]})); b.commit().catch(()=>{}); } });
     else { const parts={}; const merge=()=>{ const m=new Map(); Object.values(parts).forEach(a=>a.forEach(w=>m.set(w.id,w))); S.wallet=[...m.values()].sort((a,b)=>(a.at||0)-(b.at||0)); render(); };
-      const wq=(key,cons)=>unsubs.push(onSnapshot(query(collection(fs,"wallet"),...cons),sn=>{ parts[key]=sn.docs.map(d=>({id:d.id,...d.data()})); merge(); },e=>console.warn("wallet",key,e)));
+      const wq=(key,cons)=>unsubs.push(onSnapshot(query(collection(fs,TP+"wallet"),...cons),sn=>{ parts[key]=sn.docs.map(d=>({id:d.id,...d.data()})); merge(); },e=>console.warn("wallet",key,e)));
       wq("all",[where("vis","array-contains","all")]); wq("by",[where("by","==",S.myId)]);
       if((S.member||{}).personId) wq("me",[where("vis","array-contains",S.member.personId)]); } sub("shopping","at",v=>S.shopping=v); sub("members",null,v=>S.members=v); sub("claims",null,v=>{S.claims=v; if(S.isOwner) backfillClaims();});
     if(S.isOwner) unsubs.push(S.db.collection("audit").orderBy("at","desc").limit(60).onSnapshot(snap=>{ S.audit=snap.docs.map(d=>({id:d.id,...d.data()})); render(); },()=>{}));
     if(S.isOwner) sub("invites","at",v=>S.invites=v,"desc");
     setTimeout(()=>{S.ready=true; render(); setTimeout(()=>{ if(S.canWrite&&autoStale(todayJST())) autoRate(); migrateTransport(); },1500); },400);
   };
-  const autoRate=async()=>{ const lr=await fetchLiveRate(); if(!lr) return; S.liveRate={rate100:lr.rate100,source:lr.source,date:lr.date}; render();
+  const autoRate=async()=>{ if(!T.loaded) return; const cur0=T.cur; const lr=await fetchLiveRate(); if(T.cur!==cur0) return; if(!lr) return; S.liveRate={rate100:lr.rate100,source:lr.source,date:lr.date}; render();
     // Planners/Owner save it as today's rate once a day, so spending and budgets use it without anyone tapping a button
-    const t=todayJST(), cur=S.rates[t], last=Number(ls.get("autoRateAt","0"))||0;
+    const t=todayJST(), cur=S.rates[t], last=Number(ls.get(tkey("autoRateAt"),"0"))||0;
     const may=!cur || (cur.auto && lr.live && Date.now()-(cur.setAt||0)>AUTO_EVERY);
-    if(S.canWrite&&S.ready&&may&&Date.now()-last>AUTO_EVERY&&lr.date===t){ ls.set("autoRateAt",String(Date.now()));
-      try{ await setDoc(doc(fs,"rates/"+t),{rate100:Math.round(lr.rate100*10000)/10000,source:"Auto: "+lr.source+" · mid-market, before bank fees",auto:true,setAt:Date.now()}); }catch(e){} } };
+    if(S.canWrite&&S.ready&&may&&Date.now()-last>AUTO_EVERY&&lr.date===t){ ls.set(tkey("autoRateAt"),String(Date.now()));
+      try{ await setDoc(doc(fs,TP+"rates/"+t),{rate100:Math.round(lr.rate100*10000)/10000,source:"Auto: "+lr.source+" · mid-market, before bank fees",auto:true,setAt:Date.now()}); }catch(e){} } };
   autoRate(); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) autoRate(); });
   setInterval(()=>{ if(S.ready&&autoStale(todayJST())) autoRate(); },60*60*1000);
-  onAuthStateChanged(auth, async u=>{
-    stopAll(); dataStarted=false; S.authChecked=true; S.authUser=u||null; S.myId=u?u.uid:null;
-    S.ownerUid=undefined; S.member=undefined; render();
-    if(!u) return;
-    if(S.invite){ getDoc(doc(fs,"invites/"+S.invite)).then(sn=>{ S.inviteRole=sn.exists()?sn.data().role:null; render(); }).catch(()=>{ S.inviteRole=null; render(); }); }
-    unsubs.push(onSnapshot(doc(fs,"config/owner"),sn=>{ S.ownerUid=sn.exists()?sn.data().uid:null; render(); },()=>{ S.ownerUid=null; render(); }));
-    unsubs.push(onSnapshot(doc(fs,"members/"+u.uid),sn=>{
+  let attachTok=0;
+  attachTrip=async()=>{ const tok=++attachTok;
+    stopAll(); dataStarted=false;
+    Object.assign(S,{days:[],notes:[],tasks:[],people:[],expenses:[],rates:{},meta:{},wallet:[],audit:[],members:[],claims:[],invites:[],shopping:[],awards:null,seenBase:null,liveRate:null,ready:false,isOwner:false,canWrite:true,fileCache:{},tripMissing:false,rateDate:null}); WN.cache=null; WN.refs=null;
+    S.dayId=ls.get(tkey("day"),null); S.ownerUid=undefined; S.member=undefined; render();
+    const u=S.authUser; if(!u) return;
+    if(T.id!=="japan"){ try{ const sn=await getDoc(rdoc("trips/"+T.id)); if(tok!==attachTok) return; if(sn.exists()) setTrip({id:T.id,...sn.data(),loaded:true}); else S.tripMissing=true; }catch(e){ if(tok!==attachTok) return; S.tripMissing=true; } render(); if(S.tripMissing) return; }
+    autoRate();
+    if(S.invite){ getDoc(doc(fs,TP+"invites/"+S.invite)).then(sn=>{ S.inviteRole=sn.exists()?sn.data().role:null; render(); }).catch(()=>{ S.inviteRole=null; render(); }); }
+    unsubs.push(onSnapshot(doc(fs,TP+"config/owner"),sn=>{ S.ownerUid=sn.exists()?sn.data().uid:null; render(); },()=>{ S.ownerUid=null; render(); }));
+    unsubs.push(onSnapshot(doc(fs,TP+"members/"+u.uid),sn=>{
       const prevRole=(S.member||{}).role, prevPid=(S.member||{}).personId;
       S.member=sn.exists()?{id:sn.id,...sn.data()}:null;
       S.isOwner=!!S.member&&S.member.role==="admin"; S.canWrite=!!S.member&&S.member.role!=="traveler"&&S.member.role!=="viewer"; S.assets=S.canWrite?{}:null;
       if(S.member&&(!dataStarted||prevRole!==S.member.role||(S.member.role!=="admin"&&(prevPid||null)!==(S.member.personId||null)))){ if(dataStarted){ stopAll(); location.reload(); return; } startData(); }
       setRole(); render();
     },()=>{ S.member=null; render(); }));
-  });
+  };
+  onAuthStateChanged(auth, u=>{ S.authChecked=true; S.authUser=u||null; S.myId=u?u.uid:null; S.trips=[]; S.tripsLoaded=false; attachTrip(); if(u) loadTrips(); });
 })();
 </script>
 </body>

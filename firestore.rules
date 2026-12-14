@@ -1,5 +1,6 @@
 rules_version = '2';
-// Japan Trip 2026 — who can do what.
+// Traveel — who can do what.
+// The first trip (Japan) lives at the top level; every other trip lives under /trips/{t}/ with the same rules.
 // Owner (role 'admin'): everything. Planner: edit trip data. Traveler: view only. Viewer: the itinerary only, and only days shared with everyone.
 // Paste this into Firebase console → Firestore Database → Rules → Publish.
 service cloud.firestore {
@@ -111,6 +112,106 @@ service cloud.firestore {
       allow create, update: if isPlanner() && col in ['days','notes','tasks','people','rates','meta','shopping'];
       allow delete: if col in ['days','notes','tasks','rates','meta','shopping'] && isPlanner()
                     || col == 'people' && isAdmin();
+    }
+
+    // ---------- Other trips: the same rules, one set per trip under /trips/{t}/ ----------
+    function tOwnerDoc(t) { return /databases/$(database)/documents/trips/$(t)/config/owner; }
+    function tIsOwner(t) { return signedIn() && exists(tOwnerDoc(t)) && get(tOwnerDoc(t)).data.uid == request.auth.uid; }
+    function tMemberDoc(t) { return /databases/$(database)/documents/trips/$(t)/members/$(request.auth.uid); }
+    function tIsMember(t) { return signedIn() && exists(tMemberDoc(t)); }
+    function tRole(t) { return get(tMemberDoc(t)).data.role; }
+    function tIsAdmin(t) { return tIsOwner(t) || (tIsMember(t) && tRole(t) == 'admin'); }
+    function tIsPlanner(t) { return tIsAdmin(t) || (tIsMember(t) && tRole(t) == 'planner'); }
+    function tCanRead(t) { return tIsOwner(t) || (tIsMember(t) && tRole(t) != 'viewer'); }
+    function tCanReadPlan(t) { return tIsMember(t) || tIsOwner(t); }
+    function tPid(t) { return tIsMember(t) ? get(tMemberDoc(t)).data.get('personId', '-') : '-'; }
+    function tSees(t, d) { return !('vis' in d) || 'all' in d.vis || tPid(t) in d.vis; }
+
+    // Which trips each person is in (besides Japan). Only they read or change their own list.
+    match /userTrips/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /trips/{t} {
+      // The trip card (name, dates, currency). Anyone signed in with the link can see the name, so an invite can say which trip it is.
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && request.resource.data.createdBy == request.auth.uid;
+      allow update: if tIsAdmin(t) && request.resource.data.createdBy == resource.data.createdBy;
+      allow delete: if false;
+
+      match /config/owner {
+        allow read: if signedIn();
+        allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+                      && get(/databases/$(database)/documents/trips/$(t)).data.createdBy == request.auth.uid;
+        allow update, delete: if false;
+      }
+      match /members/{uid} {
+        allow read: if tCanRead(t) || (signedIn() && request.auth.uid == uid);
+        allow create: if signedIn() && request.auth.uid == uid && (
+          (tIsOwner(t) && request.resource.data.role == 'admin') ||
+          (request.resource.data.invite is string
+            && exists(/databases/$(database)/documents/trips/$(t)/invites/$(request.resource.data.invite))
+            && get(/databases/$(database)/documents/trips/$(t)/invites/$(request.resource.data.invite)).data.role == request.resource.data.role
+            && request.resource.data.role in ['planner', 'traveler', 'viewer'])
+        );
+        allow update: if tIsAdmin(t) || (signedIn() && request.auth.uid == uid
+          && request.resource.data.role == resource.data.role
+          && (request.resource.data.get('personId', null) == resource.data.get('personId', null)
+              || (resource.data.get('personId', null) == null
+                  && request.resource.data.get('personId', null) is string
+                  && getAfter(/databases/$(database)/documents/trips/$(t)/claims/$(request.resource.data.personId)).data.uid == request.auth.uid)));
+        allow delete: if tIsAdmin(t);
+      }
+      match /invites/{code} {
+        allow get: if signedIn();
+        allow list, create, update, delete: if tIsAdmin(t);
+      }
+      match /audit/{id} {
+        allow read: if tIsAdmin(t);
+        allow create: if tIsMember(t) && request.resource.data.uid == request.auth.uid;
+        allow update, delete: if false;
+      }
+      match /files/{id} {
+        allow read: if tCanRead(t) && (tIsAdmin(t) || resource.data.by == request.auth.uid || tSees(t, resource.data));
+        allow create: if tIsPlanner(t) && request.resource.data.by == request.auth.uid;
+        allow delete: if tIsAdmin(t) || (tIsPlanner(t) && resource.data.by == request.auth.uid);
+        allow update: if (tIsAdmin(t) || (tIsPlanner(t) && resource.data.by == request.auth.uid))
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vis']);
+      }
+      match /expenses/{id} {
+        allow read: if tCanRead(t) && (tIsAdmin(t) || resource.data.get('by', '') == request.auth.uid
+                      || resource.data.paidBy == tPid(t) || tPid(t) in resource.data.split);
+        allow create: if tIsPlanner(t) && request.resource.data.by == request.auth.uid;
+        allow update, delete: if tIsPlanner(t) && (tIsAdmin(t) || resource.data.get('by', '') == request.auth.uid
+                      || resource.data.paidBy == tPid(t) || tPid(t) in resource.data.split);
+      }
+      match /wallet/{id} {
+        allow read: if tCanRead(t) && (tIsAdmin(t) || resource.data.by == request.auth.uid || tSees(t, resource.data));
+        allow create: if tIsPlanner(t) && request.resource.data.vis is list;
+        allow update: if tIsAdmin(t) || (tIsPlanner(t) && (resource.data.by == request.auth.uid
+                      || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['vis'])));
+        allow delete: if tIsAdmin(t) || (tIsPlanner(t) && resource.data.by == request.auth.uid);
+      }
+      match /people/{id} {
+        allow create: if tIsMember(t) && request.resource.data.by == request.auth.uid
+                      && request.resource.data.keys().hasOnly(['name', 'order', 'by'])
+                      && request.resource.data.name is string && request.resource.data.name.size() <= 60
+                      && getAfter(tMemberDoc(t)).data.get('personId', null) == id;
+      }
+      match /claims/{pid} {
+        allow read: if tCanReadPlan(t);
+        allow create: if tIsAdmin(t) || (tIsMember(t) && request.resource.data.uid == request.auth.uid
+                      && get(tMemberDoc(t)).data.get('personId', null) == null);
+        allow update, delete: if tIsAdmin(t);
+      }
+      match /{col}/{id} {
+        allow read: if tCanRead(t) && col in ['days','notes','tasks','people','rates','meta','shopping']
+                    || tCanReadPlan(t) && (col in ['people','meta'] || col == 'days' && resource.data.visibleTo == []);
+        allow create, update: if tIsPlanner(t) && col in ['days','notes','tasks','people','rates','meta','shopping'];
+        allow delete: if col in ['days','notes','tasks','rates','meta','shopping'] && tIsPlanner(t)
+                      || col == 'people' && tIsAdmin(t);
+      }
     }
   }
 }
