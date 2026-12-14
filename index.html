@@ -661,7 +661,7 @@ const fxPick=()=>{ const v=ls.get(tkey("fx"),""); if(v==="weather") return "saku
 const fxKind=()=>fxPick();
 // WebGL northern lights: curtains of light ray-marched in perspective, so they fold and fade into the distance.
 // Returns {start, stop, resize} or null when WebGL is not available.
-function makeAurora(canvas){
+function makeAurora(canvas,opt){ opt=opt||{};
   const gl=canvas.getContext("webgl",{premultipliedAlpha:true,alpha:true,antialias:false,powerPreference:"low-power"});
   if(!gl||gl.isContextLost()) return null;
   const VS="attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}";
@@ -729,9 +729,9 @@ void main(){ vec2 uv=gl_FragCoord.xy/O; vec2 d=TX*1.25; vec4 c=texture2D(S,uv)*.
   gl.bindTexture(gl.TEXTURE_2D,tex);
   for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v);
   const P={K:4.6,Y:-.75,F:1.7};
-  const t0=-Math.random()*120000;
+  const t0=opt.t0!=null?opt.t0:-Math.random()*120000;
   let lw=0,lh=0;
-  function size(){ // the light itself is worked out on a small picture (same as before); the screen copy is at normal size
+  function size(){ const innerWidth=opt.w||window.innerWidth, innerHeight=opt.h||window.innerHeight; // the light itself is worked out on a small picture (same as before); the screen copy is at normal size
     const sc=Math.min(.45,400/Math.max(1,innerWidth)); const w=Math.round(innerWidth*sc), h=Math.round(innerHeight*sc);
     if(w!==lw||h!==lh){ lw=w; lh=h; gl.bindTexture(gl.TEXTURE_2D,tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
       gl.bindFramebuffer(gl.FRAMEBUFFER,fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0); gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
@@ -745,7 +745,7 @@ void main(){ vec2 uv=gl_FragCoord.xy/O; vec2 d=TX*1.25; vec4 c=texture2D(S,uv)*.
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,tex); gl.uniform1i(uS,0); gl.uniform2f(uTX,1/lw,1/lh); gl.uniform2f(uO,canvas.width,canvas.height);
     gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES,0,3); }
   function clear(){ gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); }
-  return {size,draw,clear};
+  return {size,draw,clear,gl};
 }
 const FX={kind:"off",parts:[],raf:0,w:0,h:0,dpr:1,last:0};
 function fxResize(){ const c=$("#fx"); if(!c) return; FX.dpr=Math.min(2,window.devicePixelRatio||1); FX.w=innerWidth; FX.h=innerHeight; c.width=FX.w*FX.dpr; c.height=FX.h*FX.dpr; if(FX.gl&&FX.kind==="aurora") FX.gl.size(); }
@@ -1732,24 +1732,42 @@ function rrect(g,x,y,w,h,r){ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y
 async function inviteImage(link,role){
   const W=1080,H=1350, c=document.createElement("canvas"); c.width=W; c.height=H; const g=c.getContext("2d");
   const acc=getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()||"#e0475b"; const font='-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif';
-  const bg=g.createLinearGradient(0,0,W,H); bg.addColorStop(0,"#fff7f9"); bg.addColorStop(1,"#fbd9e3"); g.fillStyle=bg; g.fillRect(0,0,W,H);
-  // falling petals
+  // the card matches the trip's background: sakura for Japan, northern lights for Iceland, and so on
   const SPR=fxSprites(); let seed=7; const rnd=()=>((seed=(seed*9301+49297)%233280)/233280);
-  for(let i=0;i<26;i++){ const img=i%7===0?SPR.flower:SPR.petals[i%3], sz=i%7===0?70+rnd()*40:34+rnd()*30, x=rnd()*W, y=rnd()*H;
-    if(x>150&&x<930&&y>500&&y<1180) continue; g.save(); g.globalAlpha=.55; g.translate(x,y); g.rotate(rnd()*6.28); g.drawImage(img,-sz/2,-sz/2,sz,sz); g.restore(); }
+  const kind=fxPick(), TH={
+    sakura:{bg:["#fff7f9","#fbd9e3"],n:60,pick:i=>i%7===0?SPR.flower:SPR.petals[i%3],sz:i=>i%7===0?70+rnd()*40:34+rnd()*30,shadow:"rgba(160,60,90,.18)"},
+    leaves:{bg:["#fffaf3","#fbe1c6"],n:50,pick:i=>SPR.maples[i%SPR.maples.length],sz:()=>50+rnd()*30,shadow:"rgba(150,80,30,.18)"},
+    daruma:{bg:["#fff8f4","#fadcd2"],n:40,pick:i=>SPR.daruma[i%5===0?1:0],sz:()=>70+rnd()*30,shadow:"rgba(150,50,40,.18)",still:true},
+    puffin:{bg:["#f3f9fd","#cfe5f2"],n:40,pick:i=>SPR.puffin[i%2],sz:()=>100+rnd()*30,shadow:"rgba(30,70,110,.18)",still:true},
+    snow:{bg:["#f6fbff","#d6e7f6"],n:0,shadow:"rgba(40,80,130,.16)"},
+    aurora:{bg:["#0b1020","#12233a"],n:0,shadow:"rgba(0,0,0,.45)",dark:true},
+    off:{bg:["#fafafb","#ececf1"],n:0,shadow:"rgba(0,0,0,.12)"} }, th=TH[kind]||TH.off;
+  const bg=g.createLinearGradient(0,0,W,H); bg.addColorStop(0,th.bg[0]); bg.addColorStop(1,th.bg[1]); g.fillStyle=bg; g.fillRect(0,0,W,H);
+  const clearOfCard=(x,y,r=0)=>x<140-r||x>940+r||((y<40-r||y>1300+r)); // keep decorations at the edges, clear of the text and the QR
+  if(kind==="aurora"){ // a still of the same northern lights as the app background, with stars
+    for(let i=0;i<160;i++){ const x=rnd()*W,y=rnd()*H*.75; g.globalAlpha=.25+rnd()*.6; g.fillStyle="#eef3ff"; g.beginPath(); g.arc(x,y,.8+rnd()*1.6,0,6.283); g.fill(); }
+    g.globalAlpha=1;
+    try{ const ac=document.createElement("canvas"), A=makeAurora(ac,{w:540,h:675,t0:-131000});
+      if(A){ A.size(); A.draw(0,true); g.drawImage(ac,0,0,W,H); const lose=A.gl.getExtension("WEBGL_lose_context"); lose&&lose.loseContext(); } }catch(e){}
+  } else if(kind==="snow"){
+    for(let i=0;i<260;i++){ const x=rnd()*W,y=rnd()*H; if(!clearOfCard(x,y)) continue; g.globalAlpha=.35+rnd()*.5; g.fillStyle="#8fb4d8"; g.beginPath(); g.arc(x,y,3+rnd()*7,0,6.283); g.fill(); }
+  } else for(let i=0;i<th.n;i++){ const img=th.pick(i), sz=th.sz(i), x=rnd()*W, y=rnd()*H;
+    if(!clearOfCard(x,y,th.still?sz*.3:0)) continue; g.save(); g.globalAlpha=th.still?.7:.55; g.translate(x,y); g.rotate(th.still?(rnd()-.5)*.4:rnd()*6.28); if(th.still&&rnd()<.4) g.scale(-1,1); g.drawImage(img,-sz/2,-sz/2,sz,sz); g.restore(); }
+  g.globalAlpha=1;
+  const ink=th.dark?"#ffffff":"#1d1d1f", soft=th.dark?"rgba(255,255,255,.72)":"#6b6b73";
   g.textAlign="center"; g.textBaseline="alphabetic";
   g.fillStyle=acc; g.font=`700 30px ${font}`; g.fillText("T R A V E E L",W/2,118);
-  g.fillStyle="#1d1d1f"; g.font=`800 92px ${font}`; g.fillText("You're invited!",W/2,236);
-  const m=S.meta||{}; g.font=`700 52px ${font}`; g.fillStyle="#1d1d1f"; g.fillText(m.name||"Our trip",W/2,318);
-  if(m.subtitle){ g.font=`500 32px ${font}`; g.fillStyle="#6b6b73"; g.fillText(m.subtitle,W/2,370); }
+  g.fillStyle=ink; g.font=`800 92px ${font}`; g.fillText("You're invited!",W/2,236);
+  const m=S.meta||{}; g.font=`700 52px ${font}`; g.fillStyle=ink; g.fillText(m.name||T.name||"Our trip",W/2,318);
+  const sub=m.subtitle||(T.id!=="japan"?tripSubOf(T):""); if(sub){ g.font=`500 32px ${font}`; g.fillStyle=soft; g.fillText(sub,W/2,370); }
   // role pill
   const label=role==="planner"?"Joining as a Planner":role==="viewer"?"Joining as a Viewer":"Joining as a Traveler"; g.font=`700 30px ${font}`; const pw=g.measureText(label).width+64;
   rrect(g,(W-pw)/2,410,pw,62,31); g.fillStyle=acc; g.fill(); g.fillStyle="#fff"; g.fillText(label,W/2,452);
   // QR card
-  rrect(g,190,510,700,700,48); g.fillStyle="#fff"; g.shadowColor="rgba(160,60,90,.18)"; g.shadowBlur=40; g.shadowOffsetY=12; g.fill(); g.shadowColor="transparent";
+  rrect(g,190,510,700,700,48); g.fillStyle="#fff"; g.shadowColor=th.shadow; g.shadowBlur=40; g.shadowOffsetY=12; g.fill(); g.shadowColor="transparent";
   const q=await qrCanvas(link,560); if(q){ g.imageSmoothingEnabled=false; g.drawImage(q,260,560,560,560); g.imageSmoothingEnabled=true; }
   g.fillStyle="#6b6b73"; g.font=`500 28px ${font}`; g.fillText("Scan me, or tap the link in the message",W/2,1170);
-  g.fillStyle="#1d1d1f"; g.font=`600 26px ${font}`; let l=link.replace(/^https?:\/\//,""); while(g.measureText(l).width>940&&l.length>20) l=l.slice(0,-2); if(l!==link.replace(/^https?:\/\//,"")) l+="…";
+  g.fillStyle=ink; g.font=`600 26px ${font}`; let l=link.replace(/^https?:\/\//,""); while(g.measureText(l).width>940&&l.length>20) l=l.slice(0,-2); if(l!==link.replace(/^https?:\/\//,"")) l+="…";
   g.fillText(l,W/2,1270);
   return await new Promise(r=>c.toBlob(r,"image/png"));
 }
