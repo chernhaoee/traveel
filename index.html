@@ -657,7 +657,8 @@ async function write(fn,okMsg,log){
 /* ---------- background animation ---------- */
 const FX_LIST=[["off","Off"],["sakura","🌸 Sakura"],["daruma","Daruma"],["snow","❄️ Snow"],["leaves","🍁 Autumn leaves"],["aurora","🌌 Northern lights"],["puffin","Puffins"],["vikings","⚔️ Vikings"]];
 const fxDefault=()=>T.cur==="JPY"?"sakura":T.cur==="ISK"?"aurora":"snow";
-const fxPick=()=>{ const v=ls.get(tkey("fx"),""); if(v==="weather") return "sakura"; if(v&&FX_LIST.some(x=>x[0]===v)) return v; return (window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches)?"off":fxDefault(); };
+const fxPick=()=>{ const v=ls.get(tkey("fx"),""); if(v==="weather") return "sakura"; if(v&&FX_LIST.some(x=>x[0]===v)) return v; if(!T.loaded){ const c=ls.get("fxLast:"+T.id,""); return c&&FX_LIST.some(x=>x[0]===c)?c:"off"; } // trip details still loading: use what it showed last time
+  return (window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches)?"off":fxDefault(); };
 const fxKind=()=>fxPick();
 // WebGL northern lights: curtains of light ray-marched in perspective, so they fold and fade into the distance.
 // Returns {start, stop, resize} or null when WebGL is not available.
@@ -986,7 +987,7 @@ function fxFrame(t){
   FX.raf=requestAnimationFrame(fxFrame);
 }
 function fxStart(){
-  cancelAnimationFrame(FX.raf); FX.last=0; FX.kind=fxKind(); const c=$("#fx"); if(!c) return;
+  cancelAnimationFrame(FX.raf); FX.last=0; FX.kind=fxKind(); if(T.loaded) ls.set("fxLast:"+T.id,FX.kind); const c=$("#fx"); if(!c) return;
   fxResize(); const g=c.getContext("2d"); g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,c.width,c.height);
   if(FX.kind==="off"){ FX.parts=[]; return; }
   const glc=$("#fxgl"); if(glc){ glc.style.display=FX.kind==="aurora"?"block":"none"; if(FX.gl&&FX.kind!=="aurora") FX.gl.clear(); }
@@ -1017,7 +1018,7 @@ function applyTheme(){
   const L=.2126*r+.7152*g+.0722*b;
   root.style.setProperty("--on-accent", L>.42?"#111111":"#ffffff");
 }
-applyTheme(); fxStart();
+applyTheme(); // the background starts in boot(), once we know which trip is open
 
 /* ---------- money ---------- */
 async function fetchLiveRate(){ // live market rate first; the daily ones lag by up to a day
@@ -2591,7 +2592,7 @@ function tripSettingsSheet(){
   const h=(location.hash||"").slice(1);
   S.tab=["plan","spend","todo","notes","trip"].includes(h)?h:ls.get("tab","plan");
   const qs=new URLSearchParams(location.search), qt=qs.get("trip"), want=qt||ls.get("trip","japan");
-  setTrip(want==="japan"?JAPAN:{id:want});
+  setTrip(want==="japan"?JAPAN:{id:want}); fxStart();
   S.dayId=ls.get(tkey("day"),null); S.todoView=ls.get("todoView","todo"); S.invRole=ls.get("invRole","traveler"); S.spendView=ls.get("spendView","mine"); S.planMine=ls.get("planMine","1")!=="0"; try{ S.shopFilter=JSON.parse(ls.get("shopFilter","[]"))||[]; }catch(e){ S.shopFilter=[]; }
   render(); setRole();
   const inv=new URLSearchParams(location.search).get("invite"); if(inv) S.invite=inv;
