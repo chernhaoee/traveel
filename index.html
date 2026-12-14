@@ -1876,7 +1876,7 @@ function openSheet(title,body,onMount){
   const sh=$("#sheet");
   sh.addEventListener("click",e=>{ if(e.target===sh||e.target.closest("[data-close]")) closeSheet() });
   sheetClose=null; onMount&&onMount(sh.querySelector(".panel"));
-  const f=sh.querySelector("input:not([type=hidden]),textarea,select"); if(f&&!f.readOnly) setTimeout(()=>f.focus({preventScroll:true}),50);
+  const f=sh.querySelector("[data-nofocus]")?null:sh.querySelector("input:not([type=hidden]),textarea,select"); if(f&&!f.readOnly) setTimeout(()=>f.focus({preventScroll:true}),50); // view sheets (data-nofocus) open at the top, no keyboard
 }
 function closeSheet(){ $("#sheetRoot").innerHTML="" }
 // Keep sheets above the on-screen keyboard (iOS doesn't resize the page; Android does with interactive-widget).
@@ -2059,7 +2059,7 @@ function walletView(id){
   const w=S.wallet.find(x=>x.id===id); if(!w) return;
   const mine=w.by&&w.by===S.myId;
   openSheet(w.title,`
-    <div id="wBody" class="muted small">Loading…</div>
+    <div id="wBody" class="muted small" data-nofocus>Loading…</div>
     <div class="hint">${w.day?esc(fmtDate(w.day)):"Whole trip"} · ${visAll(w)?"Everyone can see it":esc(visLabel(w))}. Saved in the app, so it opens offline once you've viewed it.</div>
     ${(S.isOwner||(mine&&S.canWrite))?`<div class="f"><label for="wTitle">Name</label><input id="wTitle" value="${esc(w.title||"")}"></div>
     <div class="f"><label for="wDay">Day</label><select id="wDay"><option value="">Whole trip</option>${[...new Set(S.days.map(x=>x.date))].sort().map(dt=>`<option value="${esc(dt)}" ${dt===w.day?"selected":""}>${esc(fmtDate(dt))} · ${esc((S.days.find(x=>x.date===dt)||{}).city||"")}</option>`).join("")}</select></div>
