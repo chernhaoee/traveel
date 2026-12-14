@@ -675,7 +675,6 @@ float curtain(vec2 q,float t,float seed){
  float x=q.x;
  float fold=.55*sin(x*.9+t*.07+seed)+.35*sin(x*1.7-t*.05+seed*2.)+.6*(fbm(vec2(x*.45-t*.05,seed))-.5);
  float d=q.y-fold*.6;
- if(abs(d)>.8) return 0.;
  float edge=exp(-d*d*12.);
  float rays=smoothstep(.28,.78,fbm(vec2(x*7.+t*.25+d*.6,t*.08+seed)));
  float pulse=.6+.4*sin(x*.6-t*.35+seed);
@@ -686,7 +685,7 @@ uniform float K; uniform float Y; uniform float F;
 void main(){
  vec2 uv=(gl_FragCoord.xy-.5*R)/R.y;
  vec3 rd=normalize(vec3(uv.x*F,uv.y*.85+.36,1.));
- float t=T, dith=(h21(gl_FragCoord.xy)+h21(gl_FragCoord.xy+17.3))*.5-.5;
+ float t=T, dith=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5;
  vec3 col=vec3(0.);
  const int N=48;
  if(rd.y>.01){
