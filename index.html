@@ -2061,7 +2061,8 @@ function walletView(id){
   openSheet(w.title,`
     <div id="wBody" class="muted small" data-nofocus>Loading…</div>
     <div class="hint">${w.day?esc(fmtDate(w.day)):"Whole trip"} · ${visAll(w)?"Everyone can see it":esc(visLabel(w))}. Saved in the app, so it opens offline once you've viewed it.</div>
-    ${(S.isOwner||(mine&&S.canWrite))?`<div class="f"><label for="wTitle">Name</label><input id="wTitle" value="${esc(w.title||"")}"></div>
+    ${(S.isOwner||(mine&&S.canWrite))?`<div class="f"><label for="wRep">Replace file</label><input id="wRep" type="file" accept="image/*,application/pdf"><span class="hint">Wrong picture? Pick the right one: it replaces this file straight away.</span></div>
+    <div class="f"><label for="wTitle">Name</label><input id="wTitle" value="${esc(w.title||"")}"></div>
     <div class="f"><label for="wDay">Day</label><select id="wDay"><option value="">Whole trip</option>${[...new Set(S.days.map(x=>x.date))].sort().map(dt=>`<option value="${esc(dt)}" ${dt===w.day?"selected":""}>${esc(fmtDate(dt))} · ${esc((S.days.find(x=>x.date===dt)||{}).city||"")}</option>`).join("")}</select></div>
     ${visPicker(w.vis)}<div class="row"><button class="btn small primary" id="wVis">Save</button><div class="spacer"></div><button class="btn small danger" id="wDel">Delete</button></div>`:""}`,p=>{ visWire(p);
     const vb=$("#wVis",p); if(vb) vb.onclick=async()=>{ const vis=visRead(p), title=$("#wTitle",p).value.trim()||w.title, day=$("#wDay",p).value;
@@ -2070,6 +2071,12 @@ function walletView(id){
       if(!f){ b.textContent="This file is missing. Upload it again."; return; }
       b.innerHTML=f.type.startsWith("image")?`<img src="${f.url}" alt="${esc(w.title)}" style="width:100%;border-radius:10px;border:1px solid var(--line);background:#fff">`:`<a class="btn" href="${f.url}" target="_blank" rel="noopener">Open PDF ↗</a>`;
     }).catch(()=>{ const b=$("#wBody",p); if(b) b.textContent="Couldn't load it. Check your connection."; });
+    const rp=$("#wRep",p); if(rp) rp.onchange=async()=>{ const f=rp.files[0]; if(!f) return; rp.disabled=true; const body=$("#wBody",p); if(body) body.textContent="Uploading…";
+      try{ const c=await compressFile(f), vis=w.vis&&w.vis.length?w.vis:["all"];
+        const ref=await S.db.collection("files").add({data:c.data,type:c.type,by:S.myId,at:Date.now(),vis});
+        if(await write(async()=>{ await S.db.doc("wallet/"+id).update({assetId:ref.id,kind:c.type,at:Date.now()}); try{ await S.db.doc("files/"+w.assetId).delete(); }catch(e){} },"Replaced",["Replaced ticket file",w.title])){ w.assetId=ref.id; w.kind=c.type; closeSheet(); walletView(id); }
+        else { rp.disabled=false; if(body) body.textContent="Couldn't replace it."; }
+      }catch(e){ toast(e&&e.code==="pdf_big"?"That PDF is over 700 KB. Screenshot it instead.":e&&e.code==="img_big"?"That image is too big, try a smaller screenshot.":"Upload failed. Check your connection."); rp.disabled=false; if(body) body.textContent=""; } };
     const b=$("#wDel",p); if(b) twoStep(b,"Tap again to delete",async()=>{
       if(await write(async()=>{ await S.db.doc("wallet/"+id).delete(); try{ await S.db.doc("files/"+w.assetId).delete(); }catch(e){} },"Deleted",["Deleted ticket",w.title])) closeSheet();
     });
