@@ -95,7 +95,7 @@ header.top .wrap{display:flex;align-items:center;gap:12px;padding-block:12px}
 .mvp .btn.primary{background:#f3c969;color:#1b1530}
 @keyframes awIn{to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.mvp .aw{animation:none;opacity:1;transform:none}}
-#fx{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+#fx,#fxgl{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}#fxgl{display:none;filter:blur(1px);opacity:.85}
 main{position:relative;z-index:1;padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 main .wrap{padding-block:16px;display:flex;flex-direction:column;gap:18px}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -286,7 +286,7 @@ ol.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;f
   <button class="chip" id="roleChip" type="button" title="Your account" style="cursor:pointer;font:inherit">Loading</button>
 </div></header>
 
-<canvas id="fx" aria-hidden="true"></canvas>
+<canvas id="fxgl" aria-hidden="true"></canvas><canvas id="fx" aria-hidden="true"></canvas>
 <main><div class="wrap" id="screen"></div></main>
 
 <nav class="tabs" aria-label="Sections"><div class="wrap">
@@ -655,12 +655,78 @@ async function write(fn,okMsg,log){
 
 /* ---------- theme ---------- */
 /* ---------- background animation ---------- */
-const FX_LIST=[["off","Off"],["sakura","🌸 Sakura"],["daruma","Daruma"],["snow","❄️ Snow"],["leaves","🍁 Autumn leaves"],["aurora","🌌 Northern lights"],["puffin","Puffins"]];
+const FX_LIST=[["off","Off"],["sakura","🌸 Sakura"],["daruma","Daruma"],["snow","❄️ Snow"],["leaves","🍁 Autumn leaves"],["aurora","🌌 Northern lights"],["stars","✨ Starry night"],["puffin","Puffins"]];
 const fxDefault=()=>T.cur==="JPY"?"sakura":T.cur==="ISK"?"aurora":"snow";
 const fxPick=()=>{ const v=ls.get(tkey("fx"),""); if(v==="weather") return "sakura"; if(v&&FX_LIST.some(x=>x[0]===v)) return v; return (window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches)?"off":fxDefault(); };
 const fxKind=()=>fxPick();
+// WebGL northern lights: curtains of light ray-marched in perspective, so they fold and fade into the distance.
+// Returns {start, stop, resize} or null when WebGL is not available.
+function makeAurora(canvas){
+  const gl=canvas.getContext("webgl",{premultipliedAlpha:true,alpha:true,antialias:false,powerPreference:"low-power"});
+  if(!gl||gl.isContextLost()) return null;
+  const VS="attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}";
+  const FS=`precision highp float;
+uniform vec2 R; uniform float T; uniform float D;
+float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return s;}
+float curtain(vec2 q,float t,float seed){
+ float x=q.x;
+ float fold=.55*sin(x*.9+t*.07+seed)+.35*sin(x*1.7-t*.05+seed*2.)+.6*(fbm(vec2(x*.45-t*.05,seed))-.5);
+ float d=q.y-fold*.6;
+ float edge=exp(-d*d*12.);
+ float rays=smoothstep(.28,.78,fbm(vec2(x*7.+t*.25+d*.6,t*.08+seed)));
+ float pulse=.6+.4*sin(x*.6-t*.35+seed);
+ return edge*(.12+rays)*pulse;
+}
+float sheet(vec2 q,float t){ return curtain(q,t,1.)+.65*curtain(q+vec2(3.,-1.1),t*1.1,7.); }
+uniform float K; uniform float Y; uniform float F;
+void main(){
+ vec2 uv=(gl_FragCoord.xy-.5*R)/R.y;
+ vec3 rd=normalize(vec3(uv.x*F,uv.y*.85+.36,1.));
+ float t=T, dith=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5;
+ vec3 col=vec3(0.);
+ const int N=48;
+ if(rd.y>.01){
+  for(int i=0;i<N;i++){
+   float fi=(float(i)+dith)/float(N);
+   float h=1.+fi*2.4;
+   float dist=h/rd.y;
+   vec2 q=rd.xz*dist*.5+vec2(0.,Y);
+   float v=sheet(q,t);
+   vec3 c=mix(vec3(.55,1.,.6),vec3(.1,1.,.5),smoothstep(.0,.08,fi));      // pale bright lower edge
+   c=mix(c,vec3(.1,.9,.75),smoothstep(.2,.45,fi));
+   c=mix(c,vec3(.8,.3,1.),smoothstep(.35,.8,fi));                   // pink-violet tops
+   col+=c*v*(pow(1.-fi,1.5)+.25*exp(-fi*40.))*exp(-dist*.07);
+  }
+  col*=K/float(N);
+ }
+ float I=clamp(max(col.r,max(col.g,col.b)),0.,1.);
+ if(D>.5){
+  float sky=smoothstep(-.1,.5,uv.y)*.5;
+  vec3 bg=vec3(.01,.03,.08)*sky;
+  gl_FragColor=vec4(col+bg*(1.-I),clamp(max(sky*.9,I),0.,1.));
+ }else{
+  vec3 hue=col/max(I,1e-3); float a=clamp(I*1.5,0.,.8);
+  gl_FragColor=vec4(hue*vec3(.5,.75,.7)*a,a);
+ }
+}`;
+  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o));return o;};
+  let pr; try{ pr=gl.createProgram(); gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS)); gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS)); gl.linkProgram(pr); if(!gl.getProgramParameter(pr,gl.LINK_STATUS)) return null; }catch(e){ return null; }
+  gl.useProgram(pr);
+  const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  const loc=gl.getAttribLocation(pr,"p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  const U=n=>gl.getUniformLocation(pr,n), uR=U("R"),uT=U("T"),uD=U("D"),uK=U("K"),uY=U("Y"),uF=U("F");
+  const P={K:4.6,Y:-.75,F:1.7};
+  const t0=-Math.random()*600000;
+  function size(){ const sc=Math.min(.45,400/Math.max(1,innerWidth)); const w=Math.round(innerWidth*sc), h=Math.round(innerHeight*sc); if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;} gl.viewport(0,0,w,h); }
+  function draw(now,dark){ gl.uniform2f(uR,canvas.width,canvas.height); gl.uniform1f(uT,(now-t0)/1000*.9); gl.uniform1f(uD,dark?1:0); gl.uniform1f(uK,P.K); gl.uniform1f(uY,P.Y); gl.uniform1f(uF,P.F); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES,0,3); }
+  function clear(){ gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); }
+  return {size,draw,clear};
+}
 const FX={kind:"off",parts:[],raf:0,w:0,h:0,dpr:1,last:0};
-function fxResize(){ const c=$("#fx"); if(!c) return; FX.dpr=Math.min(2,window.devicePixelRatio||1); FX.w=innerWidth; FX.h=innerHeight; c.width=FX.w*FX.dpr; c.height=FX.h*FX.dpr; }
+function fxResize(){ const c=$("#fx"); if(!c) return; FX.dpr=Math.min(2,window.devicePixelRatio||1); FX.w=innerWidth; FX.h=innerHeight; c.width=FX.w*FX.dpr; c.height=FX.h*FX.dpr; if(FX.gl&&FX.kind==="aurora") FX.gl.size(); }
 function fxNew(top){
   const k=FX.kind, r=Math.random, S2=fxSprites(), pick=a=>a[Math.floor(r()*a.length)];
   const base={x:r()*FX.w,y:top?-40-r()*FX.h*.2:r()*FX.h,rot:r()*6.28,vr:(r()-.5)*.03,ph:r()*6.28,sw:.4+r()*1.2,flip:r()*6.28,vf:.02+r()*.04};
@@ -758,6 +824,27 @@ function fxSprites(){ if(SP) return SP; SP={};
     g.beginPath(); g.moveTo(-s*.3,-s*.08); g.quadraticCurveTo(-s*.05,-s*(up>0?1.35:-1.0),s*.45,-s*(up>0?1.15:-.8)); g.quadraticCurveTo(s*.32,-s*.25,s*.22,-s*.04); g.closePath(); g.fillStyle="#26262c"; g.fill(); // wing
   }));
   return SP; }
+function fxSky(g,t,dt,dark,full){ // twinkling stars, and now and then a shooting star
+  const W=FX.w,H=FX.h, r=Math.random;
+  for(const st of FX.sky){ st.tw+=.02*st.sp*dt; const a=(.35+.65*(.5+.5*Math.sin(st.tw)))*(full?1:.75)*(1-st.y*.6);
+    g.globalAlpha=dark?a:a*.55; const x=st.x*W, y=st.y*H;
+    g.fillStyle=dark?(st.warm?"#ffe9c4":"#eef3ff"):(st.warm?"#8a6a3a":"#46507a");
+    if(st.s>1.2){ g.beginPath(); g.moveTo(x,y-st.s*2.6); g.quadraticCurveTo(x,y,x+st.s*2.6,y); g.quadraticCurveTo(x,y,x,y+st.s*2.6); g.quadraticCurveTo(x,y,x-st.s*2.6,y); g.quadraticCurveTo(x,y,x,y-st.s*2.6); g.fill(); }
+    else { g.beginPath(); g.arc(x,y,st.s,0,6.283); g.fill(); } }
+  if(!FX.nextShoot) FX.nextShoot=t+(full?1200:5000)+r()*3000;
+  if(t>FX.nextShoot){ const dir=r()<.5?-1:1, ang=(.32+r()*.3);
+    FX.shoot.push({x:W*(dir>0?.05+r()*.55:.4+r()*.55),y:H*(r()*(full?.45:.3)),vx:dir*Math.cos(ang),vy:Math.sin(ang),sp:(full?11:13)+r()*6,len:90+r()*110,life:0,max:38+r()*22});
+    FX.nextShoot=t+(full?2500+r()*5000:7000+r()*9000); }
+  FX.shoot=FX.shoot.filter(s=>s.life<s.max);
+  for(const s of FX.shoot){ s.life+=dt; s.x+=s.vx*s.sp*dt; s.y+=s.vy*s.sp*dt;
+    const k=s.life/s.max, fade=Math.min(1,k*6)*(1-k), L=s.len*(.4+.6*Math.min(1,k*3));
+    const tx=s.x-s.vx*L, ty=s.y-s.vy*L, gr=g.createLinearGradient(s.x,s.y,tx,ty);
+    const c=dark?"255,255,255":"60,70,120";
+    gr.addColorStop(0,`rgba(${c},${.95*fade})`); gr.addColorStop(.25,`rgba(${dark?"190,215,255":"90,100,150"},${.45*fade})`); gr.addColorStop(1,`rgba(${c},0)`);
+    g.globalAlpha=1; g.strokeStyle=gr; g.lineCap="round"; g.lineWidth=2; g.beginPath(); g.moveTo(s.x,s.y); g.lineTo(tx,ty); g.stroke();
+    g.fillStyle=`rgba(${c},${fade})`; g.beginPath(); g.arc(s.x,s.y,1.6,0,6.283); g.fill();
+    if(dark){ g.globalAlpha=fade*.35; g.beginPath(); g.arc(s.x,s.y,5,0,6.283); g.fill(); } }
+  g.globalAlpha=1; }
 function fxAurora(g,t,dark){ // soft curtains of light across the top: a glowing band plus faint vertical rays, fading downward
   const W=FX.w, H=FX.h;
   if(dark){ for(const st of FX.stars){ st.tw+=.03; g.globalAlpha=.2+.2*Math.sin(st.tw); g.fillStyle="#fff"; g.beginPath(); g.arc(st.x*W,st.y*H,st.s,0,6.28); g.fill(); } }
@@ -783,6 +870,10 @@ function fxFrame(t){
   const dark=document.documentElement.dataset.theme==="dark"||(document.documentElement.dataset.theme!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);
   g.setTransform(FX.dpr,0,0,FX.dpr,0,0); g.clearRect(0,0,FX.w,FX.h);
   g.globalAlpha=dark?.4:.5;
+  if(FX.kind==="stars"){ g.globalAlpha=1; fxSky(g,t,dt,dark,true); FX.raf=requestAnimationFrame(fxFrame); return; }
+  if(FX.kind==="aurora"&&FX.gl){ FX.raf=requestAnimationFrame(fxFrame);
+    if(t-FX.glLast<40) return; FX.glLast=t; // light moves slowly, ~25fps is smooth and easy on the battery
+    FX.gl.draw(t,dark); g.globalAlpha=1; if(dark) fxSky(g,t,dt*2.4,dark,false); return; }
   if(FX.kind==="aurora"){ fxAurora(g,t,dark); FX.raf=requestAnimationFrame(fxFrame); return; }
   if(FX.kind==="puffin"){ const SPr=fxSprites(); g.globalAlpha=dark?.7:.75;
     for(const p of FX.parts){ p.ph+=.02*dt; p.fl+=p.fv*dt; p.x+=p.vx*dt; p.y+=(p.vy+Math.sin(p.ph)*p.sw*.4)*dt;
@@ -808,7 +899,14 @@ function fxStart(){
   cancelAnimationFrame(FX.raf); FX.last=0; FX.kind=fxKind(); const c=$("#fx"); if(!c) return;
   fxResize(); const g=c.getContext("2d"); g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,c.width,c.height);
   if(FX.kind==="off"){ FX.parts=[]; return; }
-  if(FX.kind==="aurora"){ const r=Math.random; // a few curtains of light drifting across the top of the screen
+  const glc=$("#fxgl"); if(glc){ glc.style.display=FX.kind==="aurora"?"block":"none"; if(FX.gl&&FX.kind!=="aurora") FX.gl.clear(); }
+  FX.shoot=[]; FX.nextShoot=0;
+  if(FX.kind==="stars"||FX.kind==="aurora"){ const r=Math.random, sky=FX.kind==="aurora"?.55:1;
+    FX.sky=Array.from({length:Math.round(Math.min(220,FX.w*FX.h/(FX.kind==="aurora"?5200:3200)))},()=>{ const y=Math.pow(r(),1.4)*sky; return {x:r(),y,s:r()<.08?1.3+r()*.9:.45+r()*.75,tw:r()*6.28,sp:.6+r()*1.8,warm:r()<.15}; }); }
+  if(FX.kind==="stars"){ FX.raf=requestAnimationFrame(fxFrame); return; }
+  if(FX.kind==="aurora"&&FX.gl===undefined){ try{ FX.gl=makeAurora(glc); }catch(e){ FX.gl=null; } }
+  if(FX.kind==="aurora"&&FX.gl){ FX.gl.size(); FX.glLast=0; FX.raf=requestAnimationFrame(fxFrame); return; }
+  if(FX.kind==="aurora"){ const r=Math.random; // no WebGL: simple 2D curtains instead
     FX.parts=[{y:.12,amp:.06,hue:150,len:1.2,sp:.00018,ph:r()*9,a:.55},{y:.2,amp:.05,hue:168,len:.9,sp:.00024,ph:r()*9,a:.45},{y:.07,amp:.04,hue:280,len:1.5,sp:.00013,ph:r()*9,a:.3}];
     FX.stars=Array.from({length:40},()=>({x:r(),y:r()*.45,s:.4+r()*1.1,tw:r()*6.28})); FX.raf=requestAnimationFrame(fxFrame); return; }
   if(FX.kind==="puffin"){ FX.parts=Array.from({length:Math.max(3,Math.min(6,Math.round(FX.w*FX.h/120000)))},()=>fxNew(false)); FX.raf=requestAnimationFrame(fxFrame); return; }
