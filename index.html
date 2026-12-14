@@ -95,7 +95,7 @@ header.top .wrap{display:flex;align-items:center;gap:12px;padding-block:12px}
 .mvp .btn.primary{background:#f3c969;color:#1b1530}
 @keyframes awIn{to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.mvp .aw{animation:none;opacity:1;transform:none}}
-#fx,#fxgl{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}#fxgl{display:none;filter:blur(1px);opacity:.85}
+#fx,#fxgl{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}#fxgl{display:none;opacity:.85}
 main{position:relative;z-index:1;padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 main .wrap{padding-block:16px;display:flex;flex-direction:column;gap:18px}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -673,10 +673,12 @@ float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return s;}
 float curtain(vec2 q,float t,float seed){
  float x=q.x;
- float fold=.55*sin(x*.9+t*.07+seed)+.35*sin(x*1.7-t*.05+seed*2.)+.6*(fbm(vec2(x*.45-t*.05,seed))-.5);
+ float fold=.55*sin(x*.9+t*.07+seed)+.35*sin(x*1.7-t*.05+seed*2.)+.22*sin(x*3.1+t*.045+seed*3.)+.35*(vn(vec2(x*.6-t*.05,seed))-.5);
  float d=q.y-fold*.6;
- float edge=exp(-d*d*12.);
- float rays=smoothstep(.28,.78,fbm(vec2(x*7.+t*.25+d*.6,t*.08+seed)));
+ if(abs(d)>.85) return 0.;                       // far from the curtain: skip the costly part
+ float edge=exp(-d*d*9.);
+ float r=.65*vn(vec2(x*7.+t*.25+d*.6,t*.08+seed))+.35*vn(vec2(x*16.-t*.2,seed+t*.1));
+ float rays=smoothstep(.3,.75,r);
  float pulse=.6+.4*sin(x*.6-t*.35+seed);
  return edge*(.12+rays)*pulse;
 }
@@ -685,9 +687,9 @@ uniform float K; uniform float Y; uniform float F;
 void main(){
  vec2 uv=(gl_FragCoord.xy-.5*R)/R.y;
  vec3 rd=normalize(vec3(uv.x*F,uv.y*.85+.36,1.));
- float t=T, dith=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5;
+ float t=T, dith=(h21(gl_FragCoord.xy)+h21(gl_FragCoord.xy+17.3))*.5-.5;
  vec3 col=vec3(0.);
- const int N=48;
+ const int N=32;
  if(rd.y>.01){
   for(int i=0;i<N;i++){
    float fi=(float(i)+dith)/float(N);
@@ -695,10 +697,10 @@ void main(){
    float dist=h/rd.y;
    vec2 q=rd.xz*dist*.5+vec2(0.,Y);
    float v=sheet(q,t);
-   vec3 c=mix(vec3(.55,1.,.6),vec3(.1,1.,.5),smoothstep(.0,.08,fi));      // pale bright lower edge
+   vec3 c=mix(vec3(.55,1.,.6),vec3(.1,1.,.5),smoothstep(.0,.15,fi));      // pale bright lower edge
    c=mix(c,vec3(.1,.9,.75),smoothstep(.2,.45,fi));
    c=mix(c,vec3(.8,.3,1.),smoothstep(.35,.8,fi));                   // pink-violet tops
-   col+=c*v*(pow(1.-fi,1.5)+.25*exp(-fi*40.))*exp(-dist*.07);
+   col+=c*v*pow(1.-fi,1.5)*exp(-dist*.07);
   }
   col*=K/float(N);
  }
@@ -718,12 +720,14 @@ void main(){
   const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
   const loc=gl.getAttribLocation(pr,"p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
   const U=n=>gl.getUniformLocation(pr,n), uR=U("R"),uT=U("T"),uD=U("D"),uK=U("K"),uY=U("Y"),uF=U("F");
-  const P={K:4.6,Y:-.75,F:1.7};
-  const t0=-Math.random()*600000;
-  function size(){ const sc=Math.min(.45,400/Math.max(1,innerWidth)); const w=Math.round(innerWidth*sc), h=Math.round(innerHeight*sc); if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;} gl.viewport(0,0,w,h); }
+  const P={K:4.2,Y:-.75,F:1.7};
+  const t0=-Math.random()*120000;
+  // fixed pixel budget: the light is soft, so it scales up cleanly
+  let budget=80000;
+  function size(){ const sc=Math.min(.5,Math.sqrt(budget/Math.max(1,innerWidth*innerHeight))); const w=Math.round(innerWidth*sc), h=Math.round(innerHeight*sc); if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;} gl.viewport(0,0,w,h); }
   function draw(now,dark){ gl.uniform2f(uR,canvas.width,canvas.height); gl.uniform1f(uT,(now-t0)/1000*.9); gl.uniform1f(uD,dark?1:0); gl.uniform1f(uK,P.K); gl.uniform1f(uY,P.Y); gl.uniform1f(uF,P.F); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES,0,3); }
   function clear(){ gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); }
-  return {size,draw,clear};
+  return {size,draw,clear,lower(){ if(budget<=30000) return false; budget=Math.round(budget*.6); size(); return true; }};
 }
 const FX={kind:"off",parts:[],raf:0,w:0,h:0,dpr:1,last:0};
 function fxResize(){ const c=$("#fx"); if(!c) return; FX.dpr=Math.min(2,window.devicePixelRatio||1); FX.w=innerWidth; FX.h=innerHeight; c.width=FX.w*FX.dpr; c.height=FX.h*FX.dpr; if(FX.gl&&FX.kind==="aurora") FX.gl.size(); }
@@ -826,7 +830,7 @@ function fxSprites(){ if(SP) return SP; SP={};
   return SP; }
 function fxSky(g,t,dt,dark,full){ // twinkling stars, and now and then a shooting star
   const W=FX.w,H=FX.h, r=Math.random;
-  for(const st of FX.sky){ st.tw+=.02*st.sp*dt; const a=(.35+.65*(.5+.5*Math.sin(st.tw)))*(full?1:.75)*(1-st.y*.6);
+  for(const st of FX.sky){ st.tw+=.012*st.sp*dt; const a=(.6+.4*(.5+.5*Math.sin(st.tw)))*(full?1:.75)*(1-st.y*.6);
     g.globalAlpha=dark?a:a*.55; const x=st.x*W, y=st.y*H;
     g.fillStyle=dark?(st.warm?"#ffe9c4":"#eef3ff"):(st.warm?"#8a6a3a":"#46507a");
     if(st.s>1.2){ g.beginPath(); g.moveTo(x,y-st.s*2.6); g.quadraticCurveTo(x,y,x+st.s*2.6,y); g.quadraticCurveTo(x,y,x,y+st.s*2.6); g.quadraticCurveTo(x,y,x-st.s*2.6,y); g.quadraticCurveTo(x,y,x,y-st.s*2.6); g.fill(); }
@@ -873,8 +877,11 @@ function fxFrame(t){
   g.setTransform(FX.dpr,0,0,FX.dpr,0,0); g.clearRect(0,0,FX.w,FX.h);
   g.globalAlpha=dark?.4:.5;
   if(FX.kind==="aurora"&&FX.gl){ FX.raf=requestAnimationFrame(fxFrame);
-    if(t-FX.glLast<40) return; FX.glLast=t; // light moves slowly, ~25fps is smooth and easy on the battery
-    FX.gl.draw(t,dark); g.globalAlpha=1; if(dark) fxSky(g,t,dt*2.4,dark,false); return; }
+    // steady pace: every frame on 60Hz screens, every other frame on 120Hz ones
+    if(t-FX.glLast>=14){ const gap=t-FX.glLast; FX.glLast=t; FX.gl.draw(t,dark);
+      // if the phone keeps missing frames, draw the light at a lower resolution
+      if(gap<200){ FX.slow=FX.slow*.95+(gap>24?1:0)*.05; if(FX.slow>.6&&FX.gl.lower()) FX.slow=0; } }
+    g.globalAlpha=1; if(dark) fxSky(g,t,dt,dark,false); return; }
   if(FX.kind==="aurora"){ fxAurora(g,t,dark); FX.raf=requestAnimationFrame(fxFrame); return; }
   if(FX.kind==="puffin"){ const SPr=fxSprites(); g.globalAlpha=dark?.7:.75;
     for(const p of FX.parts){ p.ph+=.02*dt; p.fl+=p.fv*dt; p.x+=p.vx*dt; p.y+=(p.vy+Math.sin(p.ph)*p.sw*.4)*dt;
@@ -905,7 +912,7 @@ function fxStart(){
   if(FX.kind==="aurora"){ const r=Math.random, sky=FX.kind==="aurora"?.55:1;
     FX.sky=Array.from({length:Math.round(Math.min(220,FX.w*FX.h/(FX.kind==="aurora"?5200:3200)))},()=>{ const y=Math.pow(r(),1.4)*sky; return {x:r(),y,s:r()<.08?1.3+r()*.9:.45+r()*.75,tw:r()*6.28,sp:.6+r()*1.8,warm:r()<.15}; }); }
   if(FX.kind==="aurora"&&FX.gl===undefined){ try{ FX.gl=makeAurora(glc); }catch(e){ FX.gl=null; } }
-  if(FX.kind==="aurora"&&FX.gl){ FX.gl.size(); FX.glLast=0; FX.raf=requestAnimationFrame(fxFrame); return; }
+  if(FX.kind==="aurora"&&FX.gl){ FX.gl.size(); FX.glLast=0; FX.slow=0; FX.raf=requestAnimationFrame(fxFrame); return; }
   if(FX.kind==="aurora"){ const r=Math.random; // no WebGL: simple 2D curtains instead
     FX.parts=[{y:.12,amp:.06,hue:150,len:1.2,sp:.00018,ph:r()*9,a:.55},{y:.2,amp:.05,hue:168,len:.9,sp:.00024,ph:r()*9,a:.45},{y:.07,amp:.04,hue:280,len:1.5,sp:.00013,ph:r()*9,a:.3}];
     FX.stars=Array.from({length:40},()=>({x:r(),y:r()*.45,s:.4+r()*1.1,tw:r()*6.28})); FX.raf=requestAnimationFrame(fxFrame); return; }
