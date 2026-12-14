@@ -655,7 +655,7 @@ async function write(fn,okMsg,log){
 
 /* ---------- theme ---------- */
 /* ---------- background animation ---------- */
-const FX_LIST=[["off","Off"],["sakura","🌸 Sakura"],["daruma","Daruma"],["snow","❄️ Snow"],["leaves","🍁 Autumn leaves"],["aurora","🌌 Northern lights"],["puffin","Puffins"]];
+const FX_LIST=[["off","Off"],["sakura","🌸 Sakura"],["daruma","Daruma"],["snow","❄️ Snow"],["leaves","🍁 Autumn leaves"],["aurora","🌌 Northern lights"],["puffin","Puffins"],["vikings","⚔️ Vikings"]];
 const fxDefault=()=>T.cur==="JPY"?"sakura":T.cur==="ISK"?"aurora":"snow";
 const fxPick=()=>{ const v=ls.get(tkey("fx"),""); if(v==="weather") return "sakura"; if(v&&FX_LIST.some(x=>x[0]===v)) return v; return (window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches)?"off":fxDefault(); };
 const fxKind=()=>fxPick();
@@ -746,6 +746,58 @@ void main(){ vec2 uv=gl_FragCoord.xy/O; vec2 d=TX*1.25; vec4 c=texture2D(S,uv)*.
     gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES,0,3); }
   function clear(){ gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); }
   return {size,draw,clear,gl};
+}
+// Two cartoon vikings trading sword blows. Drawn facing right with feet at (0,0); s = scale.
+function vkDraw(g,s,c,arm,breathe){
+  const skin="#f2c9a0", beard=c.beard, wood="#8a5a33", steel="#c9d1d9", dark="#3b2a20";
+  g.save(); g.translate(0,breathe*s);
+  const armDraw=()=>{ g.save();
+  g.translate(4*s,-31*s); g.rotate(arm);
+  g.strokeStyle=c.tunic; g.lineWidth=5*s; g.lineCap="round"; g.beginPath(); g.moveTo(0,0); g.lineTo(9*s,0); g.stroke();
+  g.beginPath(); g.arc(10*s,0,2.6*s,0,6.283); g.fillStyle=skin; g.fill();
+  g.fillStyle="#5b3a20"; g.fillRect(8*s,-1.2*s,6*s,2.4*s);           // grip
+  g.fillStyle="#d8b04a"; g.fillRect(13*s,-4*s,2*s,8*s);              // crossguard
+  g.beginPath(); g.moveTo(15*s,-1.6*s); g.lineTo(36*s,-1.2*s); g.lineTo(39*s,0); g.lineTo(36*s,1.2*s); g.lineTo(15*s,1.6*s); g.closePath(); g.fillStyle=steel; g.fill();
+  g.strokeStyle="#9aa4ae"; g.lineWidth=.6*s; g.beginPath(); g.moveTo(16*s,0); g.lineTo(34*s,0); g.stroke();
+  g.restore(); };
+  if(arm<-1.2) armDraw();   // winding up: the sword goes behind the head
+  // legs and boots
+  g.fillStyle=dark; g.fillRect(-7*s,-12*s,5*s,12*s); g.fillRect(2*s,-12*s,5*s,12*s);
+  g.fillStyle="#2a1d16"; g.fillRect(-8*s,-3*s,7*s,3*s); g.fillRect(2*s,-3*s,8*s,3*s);
+  // shield on the far arm
+  g.beginPath(); g.arc(-9*s,-24*s,11*s,0,6.283); g.fillStyle=c.shield; g.fill();
+  g.lineWidth=2*s; g.strokeStyle="#5b3a20"; g.stroke();
+  g.strokeStyle=c.shield2; g.lineWidth=3*s; g.beginPath(); g.moveTo(-9*s,-35*s); g.lineTo(-9*s,-13*s); g.moveTo(-20*s,-24*s); g.lineTo(2*s,-24*s); g.stroke();
+  g.beginPath(); g.arc(-9*s,-24*s,3*s,0,6.283); g.fillStyle=steel; g.fill();
+  // tunic and belt
+  g.beginPath(); g.moveTo(-9*s,-12*s); g.lineTo(-8*s,-33*s); g.quadraticCurveTo(0,-38*s,8*s,-33*s); g.lineTo(9*s,-12*s); g.closePath(); g.fillStyle=c.tunic; g.fill();
+  g.fillStyle="#4a3122"; g.fillRect(-9*s,-19*s,18*s,3*s); g.fillStyle="#d8b04a"; g.fillRect(-1.5*s,-19.5*s,3*s,4*s);
+  // head, beard, helmet with horns
+  g.beginPath(); g.arc(1*s,-42*s,7*s,0,6.283); g.fillStyle=skin; g.fill();
+  g.beginPath(); g.moveTo(-5*s,-41*s); g.quadraticCurveTo(-4*s,-29*s,3*s,-28*s); g.quadraticCurveTo(9*s,-31*s,8*s,-41*s); g.quadraticCurveTo(2*s,-38*s,-5*s,-41*s); g.fillStyle=beard; g.fill();
+  g.beginPath(); g.arc(5*s,-43*s,1.1*s,0,6.283); g.fillStyle="#1d1d1f"; g.fill();
+  g.beginPath(); g.arc(1*s,-44*s,7.6*s,Math.PI,0); g.closePath(); g.fillStyle="#8d97a3"; g.fill();
+  g.fillStyle="#6d7782"; g.fillRect(-6.6*s,-45*s,15.2*s,2.2*s);
+  g.fillStyle="#f3ead8";
+  for(const d of [-1,1]){ g.beginPath(); g.moveTo(1*s+d*6*s,-48*s); g.quadraticCurveTo(1*s+d*13*s,-50*s,1*s+d*12*s,-58*s); g.quadraticCurveTo(1*s+d*10*s,-52*s,1*s+d*4*s,-51*s); g.closePath(); g.fill(); }
+  if(arm>=-1.2) armDraw();
+  g.restore();
+}
+// swing: wind up slowly, strike fast, clash, bounce back
+function vkArm(p){ const up=-2.35, hit=-.42;
+  if(p<.55){ const k=p/.55, e=k*k*(3-2*k); return hit+(up-hit)*e; }        // raise
+  if(p<.68){ const k=(p-.55)/.13; return up+(hit-up)*(k*k); }             // strike, speeding up
+  if(p<.8){ const k=(p-.68)/.12; return hit-.18*Math.sin(k*Math.PI); }     // recoil from the clash
+  return hit; }
+function vkPair(g,x,y,s,ph,cA,cB){
+  const p=((ph%1)+1)%1, a=vkArm(p), b=a, br=Math.sin(ph*6.283*2)*.6;
+  const lunge=p>.55&&p<.85?Math.sin((p-.55)/.3*Math.PI)*3*s:0;
+  g.save(); g.translate(x-27*s+lunge,y); vkDraw(g,s,cA,a,br); g.restore();
+  g.save(); g.translate(x+27*s-lunge,y); g.scale(-1,1); vkDraw(g,s,cB,b,-br); g.restore();
+  if(p>.675&&p<.76){ const k=(p-.675)/.085, cx=x, cy=y-41*s;               // sparks where the blades meet
+    g.save(); g.translate(cx,cy); g.globalAlpha*=1-k; g.strokeStyle="#ffd85a"; g.lineWidth=2*s*.6; g.lineCap="round";
+    for(let i=0;i<9;i++){ const an=i/9*6.283+.3, r0=(2+k*8)*s, r1=(6+k*16)*s; g.beginPath(); g.moveTo(Math.cos(an)*r0,Math.sin(an)*r0); g.lineTo(Math.cos(an)*r1,Math.sin(an)*r1); g.stroke(); }
+    g.beginPath(); g.arc(0,0,(3+k*3)*s,0,6.283); g.fillStyle="#fff6c8"; g.fill(); g.restore(); }
 }
 const FX={kind:"off",parts:[],raf:0,w:0,h:0,dpr:1,last:0};
 function fxResize(){ const c=$("#fx"); if(!c) return; FX.dpr=Math.min(2,window.devicePixelRatio||1); FX.w=innerWidth; FX.h=innerHeight; c.width=FX.w*FX.dpr; c.height=FX.h*FX.dpr; if(FX.gl&&FX.kind==="aurora") FX.gl.size(); }
@@ -898,6 +950,9 @@ function fxFrame(t){
     if(t-FX.glLast>=30){ FX.glLast=t; FX.gl.draw(t,dark); }
     g.globalAlpha=1; if(dark) fxSky(g,t,dt,dark,false); return; }
   if(FX.kind==="aurora"){ fxAurora(g,t,dark); FX.raf=requestAnimationFrame(fxFrame); return; }
+  if(FX.kind==="vikings"){ g.globalAlpha=dark?.6:.55;
+    for(const v of FX.parts){ v.ph+=v.sp*dt/60; vkPair(g,v.fx*FX.w,v.fy*FX.h-10,v.s,v.ph,v.a2,v.b); }
+    FX.raf=requestAnimationFrame(fxFrame); return; }
   if(FX.kind==="puffin"){ const SPr=fxSprites(); g.globalAlpha=dark?.7:.75;
     for(const p of FX.parts){ p.ph+=.02*dt; p.fl+=p.fv*dt; p.x+=p.vx*dt; p.y+=(p.vy+Math.sin(p.ph)*p.sw*.4)*dt;
       if(p.x>FX.w+80||p.x<-80||p.y<-60||p.y>FX.h+60) Object.assign(p,fxNew(true));
@@ -931,6 +986,11 @@ function fxStart(){
   if(FX.kind==="aurora"){ const r=Math.random; // no WebGL: simple 2D curtains instead
     FX.parts=[{y:.12,amp:.06,hue:150,len:1.2,sp:.00018,ph:r()*9,a:.55},{y:.2,amp:.05,hue:168,len:.9,sp:.00024,ph:r()*9,a:.45},{y:.07,amp:.04,hue:280,len:1.5,sp:.00013,ph:r()*9,a:.3}];
     FX.stars=Array.from({length:40},()=>({x:r(),y:r()*.45,s:.4+r()*1.1,tw:r()*6.28})); FX.raf=requestAnimationFrame(fxFrame); return; }
+  if(FX.kind==="vikings"){ const r=Math.random, n=FX.h>700?3:2, pal=[
+      {tunic:"#b5453a",beard:"#c8762e",shield:"#c0392b",shield2:"#f1e0b0"},{tunic:"#3c6e9e",beard:"#e3c16f",shield:"#2c5d8a",shield2:"#f1e0b0"},
+      {tunic:"#4f7a3a",beard:"#8a5a33",shield:"#e2b13c",shield2:"#7a2e22"},{tunic:"#6b4a8a",beard:"#d9d2c4",shield:"#2f5f4f",shield2:"#e9d9a8"}];
+    FX.parts=Array.from({length:n},(_,i)=>{ const a=pal[(i*2)%4], b=pal[(i*2+1)%4]; return {fx:.22+r()*.56, fy:(i+.75)/n, s:.95+r()*.3, ph:r(), sp:1/(1.7+r()*.8), a, b:i%2?a:b, a2:i%2?b:a}; });
+    FX.raf=requestAnimationFrame(fxFrame); return; }
   if(FX.kind==="puffin"){ FX.parts=Array.from({length:Math.max(3,Math.min(6,Math.round(FX.w*FX.h/120000)))},()=>fxNew(false)); FX.raf=requestAnimationFrame(fxFrame); return; }
   const n=Math.round(Math.min(30,Math.max(FX.kind==="daruma"?4:8,FX.w*FX.h/(FX.kind==="daruma"?70000:36000))));
   FX.parts=Array.from({length:n},()=>fxNew(false)); FX.raf=requestAnimationFrame(fxFrame);
@@ -1741,6 +1801,7 @@ async function inviteImage(link,role){
     puffin:{bg:["#f3f9fd","#cfe5f2"],n:40,pick:i=>SPR.puffin[i%2],sz:()=>100+rnd()*30,shadow:"rgba(30,70,110,.18)",still:true},
     snow:{bg:["#f6fbff","#d6e7f6"],n:0,shadow:"rgba(40,80,130,.16)"},
     aurora:{bg:["#0b1020","#12233a"],n:0,shadow:"rgba(0,0,0,.45)",dark:true},
+    vikings:{bg:["#fbf6ec","#ead8b8"],n:0,shadow:"rgba(90,60,20,.2)"},
     off:{bg:["#fafafb","#ececf1"],n:0,shadow:"rgba(0,0,0,.12)"} }, th=TH[kind]||TH.off;
   const bg=g.createLinearGradient(0,0,W,H); bg.addColorStop(0,th.bg[0]); bg.addColorStop(1,th.bg[1]); g.fillStyle=bg; g.fillRect(0,0,W,H);
   const clearOfCard=(x,y,r=0)=>x<140-r||x>940+r||((y<40-r||y>1300+r)); // keep decorations at the edges, clear of the text and the QR
@@ -1749,6 +1810,9 @@ async function inviteImage(link,role){
     g.globalAlpha=1;
     try{ const ac=document.createElement("canvas"), A=makeAurora(ac,{w:540,h:675,t0:-131000});
       if(A){ A.size(); A.draw(0,true); g.drawImage(ac,0,0,W,H); const lose=A.gl.getExtension("WEBGL_lose_context"); lose&&lose.loseContext(); } }catch(e){}
+  } else if(kind==="vikings"){ // a viking on each side, swords up
+    const A={tunic:"#b5453a",beard:"#c8762e",shield:"#c0392b",shield2:"#f1e0b0"}, B={tunic:"#3c6e9e",beard:"#e3c16f",shield:"#2c5d8a",shield2:"#f1e0b0"};
+    for(const [x,y,c,flip] of [[72,980,A,1],[1008,980,B,-1],[72,520,B,1],[1008,520,A,-1]]){ g.save(); g.globalAlpha=.9; g.translate(x,y); g.scale(flip*2.3,2.3); vkDraw(g,1,c,-1.75,0); g.restore(); }
   } else if(kind==="snow"){
     for(let i=0;i<260;i++){ const x=rnd()*W,y=rnd()*H; if(!clearOfCard(x,y)) continue; g.globalAlpha=.35+rnd()*.5; g.fillStyle="#8fb4d8"; g.beginPath(); g.arc(x,y,3+rnd()*7,0,6.283); g.fill(); }
   } else for(let i=0;i<th.n;i++){ const img=th.pick(i), sz=th.sz(i), x=rnd()*W, y=rnd()*H;
