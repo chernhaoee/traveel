@@ -170,6 +170,7 @@ h3{margin:0;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:u
 .route li:not(:last-child)::before{content:"";position:absolute;left:14px;top:30px;bottom:-7px;width:2px;background:var(--accent-line,var(--line))}
 .route .rn{width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-weight:700;font-size:13px}
 .route .ti{font-weight:600}.route .sub{color:var(--muted);font-size:13px}
+.fcl{flex-wrap:nowrap;gap:8px}.fcl>.small{flex:1;min-width:0}.fcl>.row{flex-wrap:nowrap;flex:none}.fceye{padding:4px 6px}.fceye .ec{display:none}.fceye[aria-pressed="false"] .eo{display:none}.fceye[aria-pressed="false"] .ec{display:inline}.fceye[aria-pressed="false"]{color:var(--muted)}.fcoff>.small,.fcoff .num{opacity:.45;text-decoration:line-through}
 .dtop{display:flex;align-items:flex-start;gap:8px}.dtop .eyebrow{flex:1;min-width:0}
 .dicons{display:flex;gap:6px;margin:-6px -4px 0 0}
 .ibtn{width:36px;height:36px;display:grid;place-items:center;border-radius:10px;border:0;background:transparent;color:var(--muted);cursor:pointer;padding:0}
@@ -1539,9 +1540,10 @@ function forecastCard(B){
   const F=fcGet(me.id), t=todayJST(), tr=rateFor(t), r=tr&&tr.rate100;
   const daysLeft=new Set(S.days.filter(d=>T.undated||d.date>=t).map(d=>d.date)).size;
   const toB=y=>B.cur==="MYR"?(r?y*r/100:null):y; // ¥ → budget currency
-  const shop=S.shopping.filter(x=>!x.done&&x.price>0&&shopTags(x).includes(me.id)).map(x=>({n:x.text,y:x.price/shopTags(x).length,shop:true}));
+  const skip=new Set(F.skipShop||[]);
+  const shop=S.shopping.filter(x=>!x.done&&x.price>0&&shopTags(x).includes(me.id)).map(x=>({n:x.text,y:x.price/shopTags(x).length,shop:true,sid:x.id,off:skip.has(x.id)}));
   const lines=[...shop,...(F.lines||[]).map((l,i)=>({...l,i}))];
-  const dailyY=(+F.food||0)+(+F.trans||0)+(+F.misc||0), dailyTot=dailyY*daysLeft, plannedY=lines.reduce((a,l)=>a+(+l.y||0),0);
+  const dailyY=(+F.food||0)+(+F.trans||0)+(+F.misc||0), dailyTot=dailyY*daysLeft, plannedY=lines.reduce((a,l)=>a+(l.off?0:(+l.y||0)),0);
   const futureB=toB(dailyTot+plannedY); if(futureB==null) return `<div class="card section"><h3>Forecast</h3><div class="muted small">Needs today's exchange rate. It loads automatically when you're online.</div></div>`;
   const proj=B.spent+futureB, diff=B.budget-proj;
   const room=B.budget-B.spent-toB(plannedY), perDayY=daysLeft?(B.cur==="MYR"?(room/r*100):room)/daysLeft:0;
@@ -1557,9 +1559,9 @@ function forecastCard(B){
     <div class="grid3">${inp("food","Meals")}${inp("trans","Trains & buses")}${inp("misc","Snacks & misc")}</div>
     <div class="small muted">${yen(dailyY)}/day × ${daysLeft} days = ${yen(dailyTot)}${B.cur==="MYR"?` ≈ ${rm(toB(dailyTot))}`:""}</div>
     <div class="lab" style="margin-top:12px">Planned (my share, ${CST()})</div>
-    ${lines.length?`<div>${lines.map(l=>`<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span class="small">${l.shop?"🛍️ ":""}${esc(l.n)}${l.shop?` <span class="muted">(shopping list)</span>`:""}</span><span class="row" style="gap:8px"><span class="num small">${yen(l.y)}</span>${l.shop?"":`<button class="btn small plain" data-fcdel="${l.i}" aria-label="Remove ${esc(l.n)}">✕</button>`}</span></div>`).join("")}</div>`:`<div class="small muted">Nothing planned yet.</div>`}
+    ${lines.length?`<div>${lines.map(l=>`<div class="row fcl${l.off?" fcoff":""}" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span class="small">${l.shop?"🛍️ ":""}${esc(l.n)}${l.shop?` <span class="muted">(shopping list)</span>`:""}</span><span class="row" style="gap:8px"><span class="num small">${yen(l.y)}</span>${l.shop?`<button class="btn small plain fceye" data-fcskip="${esc(l.sid)}" aria-pressed="${!l.off}" aria-label="Count ${esc(l.n)} in my forecast" title="Count / don't count"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="eo" d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle class="eo" cx="12" cy="12" r="3"/><path class="ec" d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/></svg></button>`:`<button class="btn small plain" data-fcdel="${l.i}" aria-label="Remove ${esc(l.n)}">✕</button>`}</span></div>`).join("")}</div>`:`<div class="small muted">Nothing planned yet.</div>`}
     <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="fcN" placeholder="e.g. Kimono rental" style="flex:1;min-width:0;border:1px solid var(--line);background:var(--surface);color:inherit;border-radius:10px;padding:9px 12px;font:inherit"><input id="fcY" inputmode="numeric" placeholder="${CST()}" style="width:90px;border:1px solid var(--line);background:var(--surface);color:inherit;border-radius:10px;padding:9px 12px;font:inherit"><button class="btn small" data-act="fcAdd">Add</button></div>
-    <div class="hint">${daysLeft&&diff<0?`To stay within budget: keep day-to-day under <strong>${perDayY>0?yen(perDayY):CS()+"0"}/day</strong>${B.cur==="MYR"&&perDayY>0?` (≈ ${rm(perDayY*r/100)})`:""}, or trim the planned list.`:daysLeft?`You could spend up to <strong>${yen(perDayY)}/day</strong> and still land on budget.`:""} Shopping-list items tagged for you (with a price, not yet bought) are counted automatically; remove what you've already logged as spending. Saved on this phone only.</div>
+    <div class="hint">${daysLeft&&diff<0?`To stay within budget: keep day-to-day under <strong>${perDayY>0?yen(perDayY):CS()+"0"}/day</strong>${B.cur==="MYR"&&perDayY>0?` (≈ ${rm(perDayY*r/100)})`:""}, or trim the planned list.`:daysLeft?`You could spend up to <strong>${yen(perDayY)}/day</strong> and still land on budget.`:""} Shopping-list items tagged for you (with a price, not yet bought) are counted automatically; tap the eye to stop counting one (the shopping list itself doesn't change). Saved on this phone only.</div>
   </div>`;
 }
 function viewMine(){
@@ -2412,6 +2414,7 @@ document.addEventListener("click",async ev=>{
     if(!v) F=[]; else F=F.includes(v)?F.filter(x=>x!==v):[...F,v];
     S.shopFilter=F; ls.set("shopFilter",JSON.stringify(F)); render(); return; }
   const pm=t.closest("[data-planmine]"); if(pm){ S.planMine=pm.dataset.planmine==="1"; ls.set("planMine",S.planMine?"1":"0"); render(); return; }
+  const fk=t.closest("[data-fcskip]"); if(fk){ const me=myPerson(); if(me){ const F=fcGet(me.id), id=fk.dataset.fcskip, k=new Set(F.skipShop||[]); k.has(id)?k.delete(id):k.add(id); F.skipShop=[...k]; fcSet(me.id,F); render(); } return; }
   const fd=t.closest("[data-fcdel]"); if(fd){ const me=myPerson(); if(me){ const F=fcGet(me.id); F.lines=(F.lines||[]).filter((_,i)=>i!==+fd.dataset.fcdel); fcSet(me.id,F); render(); } return; }
   const ph=t.closest("[data-photo]"); if(ph){ const x=S.shopping.find(y=>y.photo===ph.dataset.photo); if(ph.dataset.photo) photoSheet(ph.dataset.photo,ph.dataset.ptitle,x&&x.thumb); return; }
   const svb=t.closest("[data-spendview]"); if(svb){S.spendView=svb.dataset.spendview;ls.set("spendView",S.spendView);render();return}
