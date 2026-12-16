@@ -362,6 +362,10 @@ const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">
 const rich = s => esc(s).replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/(^|[^*])\*([^*]+?)\*/g,"$1<em>$2</em>");
 const plain = s => String(s??"").replace(/\*\*/g,"");
 const ls = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+// Your own budget + forecast (per trip) follow your account to every device: kept in userTrips/{uid}.prefs, only you can read it.
+const PSYNC=/^(fc_|budget_|budgetRM_|budgetCur_)/, psTimers={};
+let psPush=()=>{};
+function pset(k,v){ ls.set(k,v); ls.set("pt:"+k,String(Date.now())); clearTimeout(psTimers[k]); psTimers[k]=setTimeout(()=>psPush(k,v,+ls.get("pt:"+k,"0")),600); }
 const yen = n => T.sym+(T.dec?Math.round((n||0)*100)/100:Math.round(n||0)).toLocaleString("en-US",{maximumFractionDigits:T.dec||0}); // the trip's own currency
 const rm = n => (n<0?"−":"")+"RM "+Math.abs(n||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 // Route through several places in Google Maps, in order. Google takes up to 10 places per link.
@@ -1534,7 +1538,7 @@ function myBudget(){
 }
 /* ---------- forecast ---------- */
 function fcGet(pid){ const d=T.id==="japan"?{food:3000,trans:1000,misc:1000,lines:[]}:{food:0,trans:0,misc:0,lines:[]}; try{ return Object.assign(d,JSON.parse(ls.get(tkey("fc_"+pid),"{}"))||{}); }catch(e){ return d; } }
-function fcSet(pid,v){ ls.set(tkey("fc_"+pid),JSON.stringify(v)); }
+function fcSet(pid,v){ pset(tkey("fc_"+pid),JSON.stringify(v)); }
 function forecastCard(B){
   const me=myPerson(); if(!me||!B) return "";
   const F=fcGet(me.id), t=todayJST(), tr=rateFor(t), r=tr&&tr.rate100;
@@ -1561,7 +1565,7 @@ function forecastCard(B){
     <div class="lab" style="margin-top:12px">Planned (my share, ${CST()})</div>
     ${lines.length?`<div>${lines.map(l=>`<div class="row fcl${l.off?" fcoff":""}" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span class="small">${l.shop?"🛍️ ":""}${esc(l.n)}${l.shop?` <span class="muted">(shopping list)</span>`:""}</span><span class="row" style="gap:8px"><span class="num small">${yen(l.y)}</span>${l.shop?`<button class="btn small plain fceye" data-fcskip="${esc(l.sid)}" aria-pressed="${!l.off}" aria-label="Count ${esc(l.n)} in my forecast" title="Count / don't count"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="eo" d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle class="eo" cx="12" cy="12" r="3"/><path class="ec" d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/></svg></button>`:`<button class="btn small plain" data-fcdel="${l.i}" aria-label="Remove ${esc(l.n)}">✕</button>`}</span></div>`).join("")}</div>`:`<div class="small muted">Nothing planned yet.</div>`}
     <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="fcN" placeholder="e.g. Kimono rental" style="flex:1;min-width:0;border:1px solid var(--line);background:var(--surface);color:inherit;border-radius:10px;padding:9px 12px;font:inherit"><input id="fcY" inputmode="numeric" placeholder="${CST()}" style="width:90px;border:1px solid var(--line);background:var(--surface);color:inherit;border-radius:10px;padding:9px 12px;font:inherit"><button class="btn small" data-act="fcAdd">Add</button></div>
-    <div class="hint">${daysLeft&&diff<0?`To stay within budget: keep day-to-day under <strong>${perDayY>0?yen(perDayY):CS()+"0"}/day</strong>${B.cur==="MYR"&&perDayY>0?` (≈ ${rm(perDayY*r/100)})`:""}, or trim the planned list.`:daysLeft?`You could spend up to <strong>${yen(perDayY)}/day</strong> and still land on budget.`:""} Shopping-list items tagged for you (with a price, not yet bought) are counted automatically; tap the eye to stop counting one (the shopping list itself doesn't change). Saved on this phone only.</div>
+    <div class="hint">${daysLeft&&diff<0?`To stay within budget: keep day-to-day under <strong>${perDayY>0?yen(perDayY):CS()+"0"}/day</strong>${B.cur==="MYR"&&perDayY>0?` (≈ ${rm(perDayY*r/100)})`:""}, or trim the planned list.`:daysLeft?`You could spend up to <strong>${yen(perDayY)}/day</strong> and still land on budget.`:""} Shopping-list items tagged for you (with a price, not yet bought) are counted automatically; tap the eye to stop counting one (the shopping list itself doesn't change). Only you see it; it follows your account to your other devices.</div>
   </div>`;
 }
 function viewMine(){
@@ -1635,7 +1639,7 @@ function viewSpend(){
         <dt>Left</dt><dd class="${B.budget-B.spent<0?"neg":""}">${B.fmt(B.budget-B.spent)}${B.cur==="MYR"&&tr?`<br><span class="small muted">≈ ${yen((B.budget-B.spent)/tr.rate100*100)} at today's rate</span>`:""}</dd>
         ${B.daysIn?`<dt>Per day so far (${B.daysIn} of ${tripLen()} days)</dt><dd>${B.fmt(B.spent/B.daysIn)}</dd><dt>Left per remaining day</dt><dd>${B.daysIn<tripLen()?B.fmt((B.budget-B.spent)/(tripLen()-B.daysIn)):"—"}</dd>`:""}
       </dl>
-      <div class="hint">Your share of every expense you're split into, e.g. a RM 4,000 stay split 4 ways takes RM 1,000 off. ${B.cur==="MYR"?CNC()+" spending counts at that day's rate (or your bank amount when filled in).":"Ringgit spending counts at that day's rate."} Only you see this, saved on this phone.</div>`
+      <div class="hint">Your share of every expense you're split into, e.g. a RM 4,000 stay split 4 ways takes RM 1,000 off. ${B.cur==="MYR"?CNC()+" spending counts at that day's rate (or your bank amount when filled in).":"Ringgit spending counts at that day's rate."} Only you see this. It follows your account to your other devices.</div>`
     :`<div class="muted small">Pick your name in the Trip tab (<strong>You → Pick</strong>) to see your own budget.</div>`}
   </div>
   ${B?forecastCard(B):""}
@@ -2156,7 +2160,7 @@ function budgetSheet(){
     <div class="f" id="bMYR" ${cur==="JPY"?"hidden":""}><label for="bRM">Budget for the trip (RM)</label><input id="bRM" inputmode="decimal" placeholder="e.g. 5000" value="${esc(rv)}"></div>
     <div class="f" id="bJPY" ${cur==="MYR"?"hidden":""}><label for="bVal">Budget for the trip (${CST()})</label><input id="bVal" inputmode="numeric" value="${esc(yv)}"></div>
     <div class="small muted" id="bConv"></div>
-    <div class="hint">Count everything you want this budget to cover, e.g. your share of hotels and tickets too. It's tracked in the currency you pick: an RM budget goes down by your RM share of each expense. Saved on this phone only.</div>
+    <div class="hint">Count everything you want this budget to cover, e.g. your share of hotels and tickets too. It's tracked in the currency you pick: an RM budget goes down by your RM share of each expense. Only you see it; it follows your account to your other devices.</div>
     <button class="btn primary" id="bSave">Save</button>`,p=>{
     const num=id=>parseFloat(($(id,p).value||"").replace(/[^\d.]/g,""));
     const conv=()=>{ const r=tr&&tr.rate100; let t="";
@@ -2167,9 +2171,9 @@ function budgetSheet(){
       $("#bJPY",p).hidden=cur!=="JPY"; $("#bMYR",p).hidden=cur!=="MYR"; conv(); });
     $("#bRM",p).addEventListener("input",conv); $("#bVal",p).addEventListener("input",conv); conv();
     $("#bSave",p).onclick=()=>{
-      if(cur==="JPY"){ const v=num("#bVal"); if(!(v>0)){toast("Enter an amount in "+CN());return} ls.set(tkey("budget_"+me.id),String(Math.round(v))); }
-      else { const a=num("#bRM"); if(!(a>0)){toast("Enter an amount in ringgit");return} ls.set(tkey("budgetRM_"+me.id),String(Math.round(a*100)/100)); }
-      ls.set(tkey("budgetCur_"+me.id),cur); closeSheet(); render(); toast("Budget saved on this phone"); };
+      if(cur==="JPY"){ const v=num("#bVal"); if(!(v>0)){toast("Enter an amount in "+CN());return} pset(tkey("budget_"+me.id),String(Math.round(v))); }
+      else { const a=num("#bRM"); if(!(a>0)){toast("Enter an amount in ringgit");return} pset(tkey("budgetRM_"+me.id),String(Math.round(a*100)/100)); }
+      pset(tkey("budgetCur_"+me.id),cur); closeSheet(); render(); toast("Budget saved"); };
   });
 }
 function shopSheet(id){
@@ -2531,7 +2535,7 @@ document.addEventListener("input",ev=>{ if(ev.target.id==="cvY"){ S.cv=ev.target
 
 /* ---------- trips: list, switch, create ---------- */
 let attachTrip=()=>{};
-async function addMyTrip(id){ const r=rdoc("userTrips/"+S.myId); const sn=await getDoc(r); const ids=sn.exists()?(sn.data().ids||[]):[]; if(!ids.includes(id)) await setDoc(r,{ids:[...ids,id]}); }
+async function addMyTrip(id){ const r=rdoc("userTrips/"+S.myId); const sn=await getDoc(r); const ids=sn.exists()?(sn.data().ids||[]):[]; if(!ids.includes(id)) await setDoc(r,{ids:[...ids,id]},{merge:true}); }
 async function loadTrips(){ const u=S.authUser; if(!u) return; const out=[];
   try{ const m=await getDoc(rdoc("members/"+u.uid)); if(m.exists()){ let t={id:"japan",name:JAPAN.name,sub:"",cur:"JPY"}; try{ const mt=await getDoc(rdoc("meta/trip")); if(mt.exists()){ t.name=mt.data().name||t.name; t.sub=mt.data().subtitle||""; } }catch(e){} out.push(t); } }catch(e){}
   try{ const ut=await getDoc(rdoc("userTrips/"+u.uid)); for(const id of (ut.exists()?(ut.data().ids||[]):[])){ try{ const t=await getDoc(rdoc("trips/"+id)); if(t.exists()) out.push({id,...t.data()}); }catch(e){} } }catch(e){}
@@ -2666,7 +2670,17 @@ function tripSettingsSheet(){
       setRole(); render();
     },()=>{ S.member=null; render(); }));
   };
-  onAuthStateChanged(auth, u=>{ S.authChecked=true; S.authUser=u||null; S.myId=u?u.uid:null; S.trips=[]; S.tripsLoaded=false; attachTrip(); if(u) loadTrips(); });
+  let psUnsub=null;
+  psPush=(k,v,t)=>{ if(!S.myId) return; setDoc(rdoc("userTrips/"+S.myId),{prefs:{[k]:{v,t}}},{merge:true}).catch(e=>console.warn("prefs sync",e)); };
+  function prefsSync(uid){ if(psUnsub){ psUnsub(); psUnsub=null; } if(!uid) return; let first=true;
+    psUnsub=onSnapshot(rdoc("userTrips/"+uid),sn=>{ const P=(sn.exists()&&sn.data().prefs)||{}; let changed=false;
+      for(const [k,o] of Object.entries(P)){ if(!o||!PSYNC.test(k)) continue; const lt=+ls.get("pt:"+k,"0"), has=ls.get(k,null)!=null;
+        // a newer edit from another device wins; settings saved before syncing existed (t=1) never overwrite what's already on this device
+        if(o.t>lt&&(o.t>1||!has)){ if(ls.get(k,null)!==o.v){ ls.set(k,o.v); changed=true; } ls.set("pt:"+k,String(o.t)); } }
+      if(first){ first=false; try{ const ks=[]; for(let i=0;i<localStorage.length;i++) ks.push(localStorage.key(i));
+        for(const k of ks){ if(!PSYNC.test(k)) continue; const lt=+ls.get("pt:"+k,"0")||1; if(!P[k]||P[k].t<lt) psPush(k,ls.get(k,""),lt); } }catch(e){} }
+      if(changed) render(); },e=>console.warn("prefs sync",e)); }
+  onAuthStateChanged(auth, u=>{ S.authChecked=true; S.authUser=u||null; S.myId=u?u.uid:null; S.trips=[]; S.tripsLoaded=false; attachTrip(); if(u) loadTrips(); prefsSync(u?u.uid:null); });
 })();
 </script>
 </body>
