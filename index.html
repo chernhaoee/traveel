@@ -2646,7 +2646,7 @@ async function reqPage(key,t){
     <label class="fld">Price <span class="muted">(optional)</span><input id="rqP" maxlength="40" placeholder="e.g. ¥3,000 or ¥3,000-5,000"></label>
     <label class="fld">Your name<input id="rqW" maxlength="60" value="${esc(ls.get("reqWho",""))}" placeholder="So ${esc(who)} knows it's yours"></label>
     <button class="btn" id="rqAdd" style="width:100%;margin-top:6px">Add to the list</button>
-    <div class="small muted" style="margin-top:8px">Only ${esc(who)} and the people on the trip see your requests.</div></div>
+    <div class="small muted" style="margin-top:8px">Only ${esc(who)} sees your requests.</div></div>
   <div class="section"><div class="grouphead"><h3>Your requests</h3></div><div id="rqList"><div class="muted small">Loading…</div></div></div>`;
   const ph=$("#rqPh"), fi=$("#rqF");
   fi.addEventListener("change",async()=>{ const f=fi.files&&fi.files[0]; if(!f) return; ph.innerHTML=`<span>Adding photo…</span>`;
@@ -2674,14 +2674,14 @@ async function reqPage(key,t){
 }
 function reqSection(){
   const rs=S.requests||[], k=(S.reqKeys||[])[0];
-  if(!rs.length&&!S.isOwner) return "";
+  if(!S.isOwner) return ""; // requests are only for the Owner
   return `<div class="section"><div class="grouphead"><h3>Requests from friends</h3>${rs.length?`<span class="small muted num">${rs.filter(r=>r.bought).length}/${rs.length}</span>`:""}</div>
   ${S.isOwner?`<div class="row" style="gap:8px;flex-wrap:wrap;margin:2px 0 6px">${k?`<button class="btn small" data-act="reqCopy">Copy request link</button><button class="btn small plain" data-act="reqOff">Turn off link</button>`:`<button class="btn small" data-act="reqMake">Get a request link</button>`}</div>
-    <div class="hint">${k?"Anyone with the link can add requests, no sign-in needed. Turning it off stops new requests; the ones below stay.":"Send friends a link: they add a photo, the item and a price, no sign-in needed. Their requests show up here."}</div>`:""}
+    <div class="hint">${k?"Anyone with the link can add requests, no sign-in needed. Only you see them. Turning the link off stops new requests; the ones below stay.":"Send friends a link: they add a photo, the item and a price, no sign-in needed. Their requests show up here, only for you."}</div>`:""}
   ${rs.map(r=>`<div class="task${r.bought?" done":""}"><input type="checkbox" data-reqcheck="${esc(r.id)}" ${r.bought?"checked":""} aria-label="Bought ${esc(r.item)}">
     ${r.photo?`<button class="sthumb" data-reqphoto="${esc(r.id)}" aria-label="Photo of ${esc(r.item)}"><img src="${esc(r.photo)}" alt=""></button>`:""}
     <div class="main"><div class="ti">${esc(r.item)}</div><div class="sub">For ${esc(r.who||"someone")}</div></div>${r.price?`<span class="due num">${esc(r.price)}</span>`:""}
-    ${W()?`<button class="btn small plain" data-reqdel="${esc(r.id)}" aria-label="Delete ${esc(r.item)}">✕</button>`:""}</div>`).join("")}</div>`;
+    <button class="btn small plain" data-reqdel="${esc(r.id)}" aria-label="Delete ${esc(r.item)}">✕</button></div>`).join("")}</div>`;
 }
 /* ---------- boot ---------- */
 (function boot(){
@@ -2716,7 +2716,7 @@ function reqSection(){
     else { const parts={}; const merge=()=>{ const m=new Map(); Object.values(parts).forEach(a=>a.forEach(w=>m.set(w.id,w))); S.wallet=[...m.values()].sort((a,b)=>(a.at||0)-(b.at||0)); render(); };
       const wq=(key,cons)=>unsubs.push(onSnapshot(query(collection(fs,TP+"wallet"),...cons),sn=>{ parts[key]=sn.docs.map(d=>({id:d.id,...d.data()})); merge(); },e=>console.warn("wallet",key,e)));
       wq("all",[where("vis","array-contains","all")]); wq("by",[where("by","==",S.myId)]);
-      if((S.member||{}).personId) wq("me",[where("vis","array-contains",S.member.personId)]); } sub("shopping","at",v=>S.shopping=v); sub("requests","at",v=>S.requests=v); if(S.isOwner) sub("reqkeys",null,v=>S.reqKeys=v.filter(k=>k.open!==false)); sub("members",null,v=>S.members=v); sub("claims",null,v=>{S.claims=v; if(S.isOwner) backfillClaims();});
+      if((S.member||{}).personId) wq("me",[where("vis","array-contains",S.member.personId)]); } sub("shopping","at",v=>S.shopping=v); if(S.isOwner){ sub("requests","at",v=>S.requests=v); sub("reqkeys",null,v=>S.reqKeys=v.filter(k=>k.open!==false)); } sub("members",null,v=>S.members=v); sub("claims",null,v=>{S.claims=v; if(S.isOwner) backfillClaims();});
     if(S.isOwner) unsubs.push(S.db.collection("audit").orderBy("at","desc").limit(60).onSnapshot(snap=>{ S.audit=snap.docs.map(d=>({id:d.id,...d.data()})); render(); },()=>{}));
     if(S.isOwner) sub("invites","at",v=>S.invites=v,"desc");
     setTimeout(()=>{S.ready=true; render(); setTimeout(()=>{ if(S.canWrite&&autoStale(todayJST())) autoRate(); migrateTransport(); },1500); },400);
