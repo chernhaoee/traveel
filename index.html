@@ -62,6 +62,9 @@ header.top .wrap{display:flex;align-items:center;gap:12px;padding-block:12px}
 .shlist .sl .sthumb{width:64px;height:48px;cursor:default}
 .shlist .sl button{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:0;background:var(--text,#111);color:var(--bg,#fff);font-size:12px;line-height:20px;padding:0;cursor:pointer}
 .shotchip{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--accent-soft,rgba(229,72,77,.1));color:var(--accent)}
+.rqph{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:120px;border:1.5px dashed var(--line);border-radius:14px;margin:6px 0 10px;cursor:pointer;color:var(--muted);text-align:center;padding:10px}
+.rqph img{max-width:100%;max-height:220px;border-radius:10px;display:block}
+.fld{display:block;font-size:13px;font-weight:600;margin:8px 0 0}.fld input{display:block;width:100%;margin-top:4px;border:1px solid var(--line);background:var(--surface);color:inherit;border-radius:10px;padding:10px 12px;font:inherit;font-weight:400}
 .sthumb{flex:none;width:44px;height:44px;border-radius:10px;overflow:hidden;border:1px solid var(--line);padding:0;background:var(--fill);cursor:zoom-in}
 .sthumb img{width:100%;height:100%;object-fit:cover;display:block}
 .fcbar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:var(--fill);margin:10px 0 6px}
@@ -1694,6 +1697,7 @@ function viewShop(){
     <button class="btn small plain" data-act="hideDone" aria-pressed="${S.hideDone}">${S.hideDone?"Show bought":"Hide bought"}</button>${W()?`<button class="btn small" data-act="addShop">+ Add</button>`:""}</div>
   ${opts.length>1?`<div class="pick" role="group" aria-label="Show items for"><button data-shopf="" aria-pressed="${!F.length}">Show all</button>${opts.includes("_all")?`<button data-shopf="_all" aria-pressed="${F.includes("_all")}">Whole group</button>`:""}${S.people.filter(p=>opts.includes(p.id)).map(p=>`<button data-shopf="${esc(p.id)}" aria-pressed="${F.includes(p.id)}">${esc(p.name)}${me&&me.id===p.id?" (me)":""}</button>`).join("")}</div>
   ${F.length?`<div class="hint">Showing items for ${F.map(id=>id==="_all"?"the whole group":pname(id)).join(" + ")}. Tap more to combine, or Show all to clear.</div>`:""}`:""}
+  ${reqSection()}
   ${items.length?groups.map(g=>{const xs=items.filter(x=>(x.where||"Anywhere")===g);
     return `<div class="section"><div class="grouphead"><h3>${esc(g)}</h3><span class="small muted num">${xs.filter(x=>x.done).length}/${xs.length}</span></div>
     <div>${xs.map(x=>`<div class="task${x.done?" done":""}"><input type="checkbox" data-shopcheck="${esc(x.id)}" ${x.done?"checked":""} ${W()?"":"disabled"} aria-label="${esc(x.text)}">
@@ -2420,6 +2424,8 @@ document.addEventListener("click",async ev=>{
   const pm=t.closest("[data-planmine]"); if(pm){ S.planMine=pm.dataset.planmine==="1"; ls.set("planMine",S.planMine?"1":"0"); render(); return; }
   const fk=t.closest("[data-fcskip]"); if(fk){ const me=myPerson(); if(me){ const F=fcGet(me.id), id=fk.dataset.fcskip, k=new Set(F.skipShop||[]); k.has(id)?k.delete(id):k.add(id); F.skipShop=[...k]; fcSet(me.id,F); render(); } return; }
   const fd=t.closest("[data-fcdel]"); if(fd){ const me=myPerson(); if(me){ const F=fcGet(me.id); F.lines=(F.lines||[]).filter((_,i)=>i!==+fd.dataset.fcdel); fcSet(me.id,F); render(); } return; }
+  const rqp=t.closest("[data-reqphoto]"); if(rqp){ const r=(S.requests||[]).find(x=>x.id===rqp.dataset.reqphoto); if(r) openSheet(r.item,`<div data-nofocus style="text-align:center"><img src="${esc(r.photo)}" alt="${esc(r.item)}" style="max-width:100%;border-radius:12px"><div class="small muted" style="margin-top:6px">For ${esc(r.who||"someone")}${r.price?" · "+esc(r.price):""}</div></div>`); return; }
+  const rqd=t.closest("[data-reqdel]"); if(rqd&&!t.closest("#rqList")){ const r=(S.requests||[]).find(x=>x.id===rqd.dataset.reqdel)||{}; write(()=>deleteDoc(doc(fs,TP+"requests/"+rqd.dataset.reqdel)),"Deleted",["Deleted a request",r.item||""]); return; }
   const ph=t.closest("[data-photo]"); if(ph){ const x=S.shopping.find(y=>y.photo===ph.dataset.photo); if(ph.dataset.photo) photoSheet(ph.dataset.photo,ph.dataset.ptitle,x&&x.thumb); return; }
   const svb=t.closest("[data-spendview]"); if(svb){S.spendView=svb.dataset.spendview;ls.set("spendView",S.spendView);render();return}
   const ivr=t.closest("[data-invrole]"); if(ivr){S.invRole=ivr.dataset.invrole;ls.set("invRole",S.invRole);render();return}
@@ -2465,6 +2471,13 @@ document.addEventListener("click",async ev=>{
     case "exportTrip": exportTrip(); break;
     case "fcAdd": { const me=myPerson(); if(!me) break; const n=($("#fcN")||{}).value||"", y=parseFloat((($("#fcY")||{}).value||"").replace(/[^\d.]/g,""));
       if(!n.trim()||!(y>0)){ toast("Add a name and a "+CST()+" amount"); break; } const F=fcGet(me.id); F.lines=[...(F.lines||[]),{n:n.trim(),y}]; fcSet(me.id,F); render(); break; }
+    case "reqMake": { const a8=new Uint8Array(18); crypto.getRandomValues(a8); const key=[...a8].map(b=>(b%36).toString(36)).join("");
+      const me=myPerson(), who=(me&&me.name)||((S.authUser||{}).displayName||"").split(" ")[0]||"me";
+      const ok=await write(()=>setDoc(doc(fs,TP+"reqkeys/"+key),{open:true,at:Date.now(),title:(S.meta||{}).name||T.name||"Shopping requests",who}),"",["Made a shopping request link",""]);
+      if(ok){ try{ await navigator.clipboard.writeText(reqLink(key)); toast("Link copied. Send it to friends"); }catch(e){ toast("Link ready: tap Copy request link"); } } break; }
+    case "reqCopy": { const k=(S.reqKeys||[])[0]; if(!k) break; const v=reqLink(k.id);
+      try{ await navigator.clipboard.writeText(v); toast("Request link copied"); }catch(e){ openSheet("Request link",`<input id="rqLinkBox" readonly value="${esc(v)}" style="width:100%"><div class="small muted" style="margin-top:6px">Select and copy it.</div>`); } break; }
+    case "reqOff": { const ks=S.reqKeys||[]; if(!ks.length) break; const ok=await write(async()=>{ const b=writeBatch(fs); ks.forEach(k=>b.update(doc(fs,TP+"reqkeys/"+k.id),{open:false})); await b.commit(); },"Link turned off",["Turned off the request link",""]); break; }
     case "mvpPreview": mvpPreview(); break;
     case "mvpHide": write(()=>deleteDoc(doc(fs,TP+"meta/awards")),"MVPs hidden",["Hid the trip MVPs",""]); break;
     case "importUpdate": importUpdate(); break;
@@ -2525,6 +2538,7 @@ document.addEventListener("toggle",ev=>{ if(ev.target.matches&&ev.target.matches
 document.addEventListener("change",async ev=>{
   const t=ev.target;
   if(t.matches("[data-shopcheck]")){ const id=t.dataset.shopcheck; const v=t.checked; const it=S.shopping.find(x=>x.id===id)||{}; const ok=await write(()=>S.db.doc("shopping/"+id).update({done:v}),"",[v?"Bought":"Un-ticked",it.text]); if(!ok) t.checked=!v; }
+  if(t.matches("[data-reqcheck]")){ const id=t.dataset.reqcheck, v=t.checked, r=(S.requests||[]).find(x=>x.id===id)||{}; const ok=await write(()=>updateDoc(doc(fs,TP+"requests/"+id),{bought:v}),"",[v?"Bought a request":"Un-ticked a request",r.item||""]); if(!ok) t.checked=!v; }
   if(t.matches("[data-check]")){ const id=t.dataset.check; const v=t.checked; const ok=await write(()=>S.db.doc("tasks/"+id).update({done:v}),"",[v?"Ticked":"Unticked",(S.tasks.find(x=>x.id===id)||{}).text]); if(!ok) t.checked=!v; }
   if(t.id==="rateDate"){ S.rateDate=t.value||todayJST(); render(); }
   if(t.matches("[data-fc]")){ const me=myPerson(); if(me){ const F=fcGet(me.id); F[t.dataset.fc]=parseFloat(t.value.replace(/[^\d.]/g,""))||0; fcSet(me.id,F); render(); } }
@@ -2607,8 +2621,71 @@ function tripSettingsSheet(){
       if(ok){ setTrip(next); closeSheet(); loadTrips(); render(); } };
   });
 }
+/* ---------- Shopping requests from friends (no sign-in) ----------
+   The Owner makes a request link (reqkeys/{key}). Anyone with it adds a photo, the item and a price; the request goes to requests/{id}.
+   Their phone remembers which requests are theirs (until they clear their browser data), so they can see and remove them. */
+const reqTP=t=>t==="japan"?"":"trips/"+t+"/";
+const reqLink=key=>SHARE_URL+"?req="+key+(T.id!=="japan"?"&t="+encodeURIComponent(T.id):"");
+async function reqPhoto(f){ const bmp=await createImageBitmap(f); const sc=Math.min(1,900/Math.max(bmp.width,bmp.height));
+  const c=document.createElement("canvas"); c.width=Math.round(bmp.width*sc); c.height=Math.round(bmp.height*sc); const g=c.getContext("2d"); g.fillStyle="#fff"; g.fillRect(0,0,c.width,c.height); g.drawImage(bmp,0,0,c.width,c.height);
+  let q=0.75, out=c.toDataURL("image/jpeg",q); while(out.length>300000&&q>0.35){ q-=0.1; out=c.toDataURL("image/jpeg",q); } return out; }
+async function reqPage(key,t){
+  const tp=reqTP(t), mineK="reqMine:"+t+":"+key, el=$("#screen");
+  document.querySelector("nav.tabs").hidden=true; const br=document.querySelector("[data-trips]"); if(br){ br.removeAttribute("data-trips"); br.removeAttribute("role"); br.removeAttribute("tabindex"); }
+  document.querySelector(".tswc").hidden=true; $("#roleChip").hidden=true;
+  el.innerHTML=`<div class="empty">Loading…</div>`;
+  if(!CONFIGURED){ el.innerHTML=`<div class="empty">This link isn't working right now.</div>`; return; }
+  let info=null; try{ const sn=await getDoc(doc(fs,tp+"reqkeys/"+key)); info=sn.exists()?sn.data():null; }catch(e){}
+  if(!info||info.open===false){ $("#tripName").textContent="Shopping requests"; el.innerHTML=`<div class="card section"><h2>This link is closed</h2><div class="small muted">Ask for a new link if you still want something bought.</div></div>`; return; }
+  const who=info.who||"me"; $("#tripName").textContent=info.title||"Shopping requests"; $("#tripSub").textContent="Requests for "+who;
+  const mine=()=>{ try{ return JSON.parse(ls.get(mineK,"[]"))||[]; }catch(e){ return []; } }, setMine=a=>ls.set(mineK,JSON.stringify(a));
+  let photo="", busy=false;
+  el.innerHTML=`<div class="card section"><h2>What should ${esc(who)} buy for you?</h2>
+    <label class="rqph" id="rqPh"><input type="file" accept="image/*" id="rqF" hidden><span>📷 Add a photo</span></label>
+    <label class="fld">Item<input id="rqN" maxlength="120" placeholder="e.g. Pokémon card box, matcha KitKat"></label>
+    <label class="fld">Price <span class="muted">(optional)</span><input id="rqP" maxlength="40" placeholder="e.g. ¥3,000 or ¥3,000-5,000"></label>
+    <label class="fld">Your name<input id="rqW" maxlength="60" value="${esc(ls.get("reqWho",""))}" placeholder="So ${esc(who)} knows it's yours"></label>
+    <button class="btn" id="rqAdd" style="width:100%;margin-top:6px">Add to the list</button>
+    <div class="small muted" style="margin-top:8px">Only ${esc(who)} and the people on the trip see your requests.</div></div>
+  <div class="section"><div class="grouphead"><h3>Your requests</h3></div><div id="rqList"><div class="muted small">Loading…</div></div></div>`;
+  const ph=$("#rqPh"), fi=$("#rqF");
+  fi.addEventListener("change",async()=>{ const f=fi.files&&fi.files[0]; if(!f) return; ph.innerHTML=`<span>Adding photo…</span>`;
+    try{ photo=await reqPhoto(f); ph.innerHTML=`<img src="${photo}" alt="Your photo"><span class="small">Tap to change</span>`; }catch(e){ photo=""; ph.innerHTML=`<span>Couldn't read that photo. Try another</span>`; }
+    ph.appendChild(fi); fi.value=""; });
+  async function list(){ const box=$("#rqList"), ids=mine();
+    if(!ids.length){ box.innerHTML=`<div class="empty">Nothing yet. What you add shows up here.</div>`; return; }
+    const ds=await Promise.all(ids.map(id=>getDoc(doc(fs,tp+"requests/"+id)).then(sn=>sn.exists()?{id,...sn.data()}:null).catch(()=>({id,err:1}))));
+    const keep=ds.filter(Boolean); if(keep.length!==ids.length) setMine(keep.map(d=>d.id));
+    box.innerHTML=keep.length?keep.map(r=>r.err?`<div class="task"><div class="main"><div class="sub">Couldn't load one request. Refresh to try again.</div></div></div>`:`<div class="task${r.bought?" done":""}">
+      ${r.photo?`<span class="sthumb" style="cursor:default"><img src="${esc(r.photo)}" alt=""></span>`:""}
+      <div class="main"><div class="ti">${esc(r.item)}</div><div class="sub">${r.bought?"✓ Bought":"On the list"}${r.price?` · ${esc(r.price)}`:""}</div></div>
+      <button class="btn small plain" data-rqdel="${esc(r.id)}" aria-label="Remove ${esc(r.item)}">Remove</button></div>`).join(""):`<div class="empty">Nothing yet. What you add shows up here.</div>`; }
+  $("#rqList").addEventListener("click",async ev=>{ const b=ev.target.closest("[data-rqdel]"); if(!b||busy) return; busy=true; const id=b.dataset.rqdel; b.disabled=true;
+    try{ await deleteDoc(doc(fs,tp+"requests/"+id)); setMine(mine().filter(x=>x!==id)); toast("Removed"); }catch(e){ toast("Couldn't remove it ("+(e.code||"error")+")"); }
+    busy=false; list(); });
+  $("#rqAdd").addEventListener("click",async()=>{ if(busy) return; const item=$("#rqN").value.trim(), price=$("#rqP").value.trim(), whoN=$("#rqW").value.trim();
+    if(!item){ toast("Add what you'd like bought"); $("#rqN").focus(); return; } if(!whoN){ toast("Add your name"); $("#rqW").focus(); return; }
+    busy=true; const btn=$("#rqAdd"); btn.disabled=true; btn.textContent="Adding…";
+    try{ const r=await addDoc(collection(fs,tp+"requests"),{key,item,price,who:whoN,photo,at:Date.now(),bought:false});
+      setMine([...mine(),r.id]); ls.set("reqWho",whoN); photo=""; $("#rqN").value=""; $("#rqP").value=""; ph.innerHTML=`<span>📷 Add a photo</span>`; ph.appendChild(fi); toast("Added"); }
+    catch(e){ toast(e.code==="permission-denied"?"This link was turned off":"Couldn't add it ("+(e.code||"error")+")"); }
+    busy=false; btn.disabled=false; btn.textContent="Add to the list"; list(); });
+  list();
+}
+function reqSection(){
+  const rs=S.requests||[], k=(S.reqKeys||[])[0];
+  if(!rs.length&&!S.isOwner) return "";
+  return `<div class="section"><div class="grouphead"><h3>Requests from friends</h3>${rs.length?`<span class="small muted num">${rs.filter(r=>r.bought).length}/${rs.length}</span>`:""}</div>
+  ${S.isOwner?`<div class="row" style="gap:8px;flex-wrap:wrap;margin:2px 0 6px">${k?`<button class="btn small" data-act="reqCopy">Copy request link</button><button class="btn small plain" data-act="reqOff">Turn off link</button>`:`<button class="btn small" data-act="reqMake">Get a request link</button>`}</div>
+    <div class="hint">${k?"Anyone with the link can add requests, no sign-in needed. Turning it off stops new requests; the ones below stay.":"Send friends a link: they add a photo, the item and a price, no sign-in needed. Their requests show up here."}</div>`:""}
+  ${rs.map(r=>`<div class="task${r.bought?" done":""}"><input type="checkbox" data-reqcheck="${esc(r.id)}" ${r.bought?"checked":""} aria-label="Bought ${esc(r.item)}">
+    ${r.photo?`<button class="sthumb" data-reqphoto="${esc(r.id)}" aria-label="Photo of ${esc(r.item)}"><img src="${esc(r.photo)}" alt=""></button>`:""}
+    <div class="main"><div class="ti">${esc(r.item)}</div><div class="sub">For ${esc(r.who||"someone")}</div></div>${r.price?`<span class="due num">${esc(r.price)}</span>`:""}
+    ${W()?`<button class="btn small plain" data-reqdel="${esc(r.id)}" aria-label="Delete ${esc(r.item)}">✕</button>`:""}</div>`).join("")}</div>`;
+}
 /* ---------- boot ---------- */
 (function boot(){
+  const rq0=new URLSearchParams(location.search); if(rq0.get("req")){ reqPage(rq0.get("req").replace(/[^a-z0-9]/gi,""),rq0.get("t")||"japan"); return; }
   const h=(location.hash||"").slice(1);
   S.tab=["plan","spend","todo","notes","trip"].includes(h)?h:ls.get("tab","plan");
   const qs=new URLSearchParams(location.search), qt=qs.get("trip"), want=qt||ls.get("trip","japan");
@@ -2639,7 +2716,7 @@ function tripSettingsSheet(){
     else { const parts={}; const merge=()=>{ const m=new Map(); Object.values(parts).forEach(a=>a.forEach(w=>m.set(w.id,w))); S.wallet=[...m.values()].sort((a,b)=>(a.at||0)-(b.at||0)); render(); };
       const wq=(key,cons)=>unsubs.push(onSnapshot(query(collection(fs,TP+"wallet"),...cons),sn=>{ parts[key]=sn.docs.map(d=>({id:d.id,...d.data()})); merge(); },e=>console.warn("wallet",key,e)));
       wq("all",[where("vis","array-contains","all")]); wq("by",[where("by","==",S.myId)]);
-      if((S.member||{}).personId) wq("me",[where("vis","array-contains",S.member.personId)]); } sub("shopping","at",v=>S.shopping=v); sub("members",null,v=>S.members=v); sub("claims",null,v=>{S.claims=v; if(S.isOwner) backfillClaims();});
+      if((S.member||{}).personId) wq("me",[where("vis","array-contains",S.member.personId)]); } sub("shopping","at",v=>S.shopping=v); sub("requests","at",v=>S.requests=v); if(S.isOwner) sub("reqkeys",null,v=>S.reqKeys=v.filter(k=>k.open!==false)); sub("members",null,v=>S.members=v); sub("claims",null,v=>{S.claims=v; if(S.isOwner) backfillClaims();});
     if(S.isOwner) unsubs.push(S.db.collection("audit").orderBy("at","desc").limit(60).onSnapshot(snap=>{ S.audit=snap.docs.map(d=>({id:d.id,...d.data()})); render(); },()=>{}));
     if(S.isOwner) sub("invites","at",v=>S.invites=v,"desc");
     setTimeout(()=>{S.ready=true; render(); setTimeout(()=>{ if(S.canWrite&&autoStale(todayJST())) autoRate(); migrateTransport(); },1500); },400);
@@ -2655,7 +2732,7 @@ function tripSettingsSheet(){
   let attachTok=0;
   attachTrip=async()=>{ const tok=++attachTok;
     stopAll(); dataStarted=false;
-    Object.assign(S,{days:[],notes:[],tasks:[],people:[],expenses:[],rates:{},meta:{},wallet:[],audit:[],members:[],claims:[],invites:[],shopping:[],awards:null,seenBase:null,liveRate:null,ready:false,isOwner:false,canWrite:true,fileCache:{},tripMissing:false,rateDate:null}); WN.cache=null; WN.refs=null; fxStart();
+    Object.assign(S,{days:[],notes:[],tasks:[],people:[],expenses:[],rates:{},meta:{},wallet:[],audit:[],members:[],claims:[],invites:[],shopping:[],requests:[],reqKeys:[],awards:null,seenBase:null,liveRate:null,ready:false,isOwner:false,canWrite:true,fileCache:{},tripMissing:false,rateDate:null}); WN.cache=null; WN.refs=null; fxStart();
     S.dayId=ls.get(tkey("day"),null); S.ownerUid=undefined; S.member=undefined; render();
     const u=S.authUser; if(!u) return;
     if(T.id!=="japan"){ try{ const sn=await getDoc(rdoc("trips/"+T.id)); if(tok!==attachTok) return; if(sn.exists()){ setTrip({id:T.id,...sn.data(),loaded:true}); fxStart(); } else S.tripMissing=true; }catch(e){ if(tok!==attachTok) return; S.tripMissing=true; } render(); if(S.tripMissing) return; }

@@ -105,6 +105,29 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // Shopping requests from friends, through a request link: no sign-in needed.
+    // The link carries a key (reqkeys/{key}). Keys can be fetched one at a time but never listed, so only people with the link have one.
+    match /reqkeys/{key} {
+      allow get: if true;
+      allow list, create, update, delete: if isAdmin();
+    }
+    // A request can only be added with an open link key, and only with these fields.
+    // Request ids are random and only the person who added it (and the trip group) knows it, so whoever has the id can read it or remove it.
+    match /requests/{id} {
+      allow get, delete: if true;
+      allow list: if canRead();
+      allow create: if request.resource.data.keys().hasOnly(['key', 'item', 'price', 'who', 'photo', 'at', 'bought'])
+                    && request.resource.data.key is string && request.resource.data.key.matches('^[a-z0-9]{16,40}$')
+                    && exists(/databases/$(database)/documents/reqkeys/$(request.resource.data.key))
+                    && get(/databases/$(database)/documents/reqkeys/$(request.resource.data.key)).data.open == true
+                    && request.resource.data.item is string && request.resource.data.item.size() > 0 && request.resource.data.item.size() <= 120
+                    && request.resource.data.price is string && request.resource.data.price.size() <= 40
+                    && request.resource.data.who is string && request.resource.data.who.size() > 0 && request.resource.data.who.size() <= 60
+                    && request.resource.data.photo is string && request.resource.data.photo.size() <= 400000
+                    && request.resource.data.bought == false;
+      allow update: if canRead() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bought']);
+    }
+
     // Trip data.
     match /{col}/{id} {
       allow read: if canRead() && col in ['days','notes','tasks','people','rates','meta','shopping']
@@ -204,6 +227,28 @@ service cloud.firestore {
         allow create: if tIsAdmin(t) || (tIsMember(t) && request.resource.data.uid == request.auth.uid
                       && get(tMemberDoc(t)).data.get('personId', null) == null);
         allow update, delete: if tIsAdmin(t);
+      }
+        // Shopping requests from friends, through a request link: no sign-in needed.
+      // The link carries a key (reqkeys/{key}). Keys can be fetched one at a time but never listed, so only people with the link have one.
+      match /reqkeys/{key} {
+        allow get: if true;
+        allow list, create, update, delete: if tIsAdmin(t);
+      }
+      // A request can only be added with an open link key, and only with these fields.
+      // Request ids are random and only the person who added it (and the trip group) knows it, so whoever has the id can read it or remove it.
+      match /requests/{id} {
+        allow get, delete: if true;
+        allow list: if tCanRead(t);
+        allow create: if request.resource.data.keys().hasOnly(['key', 'item', 'price', 'who', 'photo', 'at', 'bought'])
+                      && request.resource.data.key is string && request.resource.data.key.matches('^[a-z0-9]{16,40}$')
+                      && exists(/databases/$(database)/documents/trips/$(t)/reqkeys/$(request.resource.data.key))
+                      && get(/databases/$(database)/documents/trips/$(t)/reqkeys/$(request.resource.data.key)).data.open == true
+                      && request.resource.data.item is string && request.resource.data.item.size() > 0 && request.resource.data.item.size() <= 120
+                      && request.resource.data.price is string && request.resource.data.price.size() <= 40
+                      && request.resource.data.who is string && request.resource.data.who.size() > 0 && request.resource.data.who.size() <= 60
+                      && request.resource.data.photo is string && request.resource.data.photo.size() <= 400000
+                      && request.resource.data.bought == false;
+        allow update: if tCanRead(t) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bought']);
       }
       match /{col}/{id} {
         allow read: if tCanRead(t) && col in ['days','notes','tasks','people','rates','meta','shopping']
