@@ -1065,7 +1065,7 @@ function rateFor(date){
   return S.liveRate?{...S.liveRate,exact:false,live:true}:null;
 }
 const isRM = e => e.cur==="MYR";
-function est(e){ if(isRM(e)) return e.rm||0; return e.rate100? e.yen*e.rate100/100 : null }
+function est(e){ if(isRM(e)) return e.rm||0; if(e.rate100) return e.yen*e.rate100/100; return e.bank>0? e.bank : null }
 function yenEq(e){ if(!isRM(e)) return e.yen||0; const r=e.rate100||(rateFor(e.date)||{}).rate100; return r?(e.rm||0)/r*100:0; }
 const yenKnown = e => !isRM(e) || !!(e.rate100||(rateFor(e.date)||{}).rate100);
 const amtLabel = e => isRM(e)?rm(e.rm||0):yen(e.yen||0);
@@ -2265,7 +2265,12 @@ function expenseSheet(id,focusBank){
     const pick=(sel,multi)=>{ $(sel,p).addEventListener("click",ev=>{const b=ev.target.closest("button");if(!b)return; if(!multi) $(sel,p).querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed","false")); b.setAttribute("aria-pressed",multi?String(b.getAttribute("aria-pressed")!=="true"):"true"); upd();}) };
     const val=sel=>[...$(sel,p).querySelectorAll('button[aria-pressed="true"]')].map(b=>b.dataset.v);
     const num=v=>{const n=parseFloat(String(v).replace(/[^\d.]/g,""));return isFinite(n)?n:0};
-    let rateTouched=!!id;
+    let rateTouched=!!id, rateFromBank=false;
+    // No rate typed in, card + bank amount filled: work the rate out from what the bank charged
+    const bankRate=()=>{ const ri=$("#eRate",p), y=num($("#eYen",p).value), b=num($("#eBank",p).value), card=val("#eMeth")[0]==="card";
+      if(!(rateFromBank||!ri.value.trim())) return;
+      if(card&&y&&b){ ri.value=String(Math.round(b/y*100*10000)/10000); rateFromBank=true; $("#eRateHint",p).textContent="Worked out from the bank amount"; }
+      else if(rateFromBank){ ri.value=""; rateFromBank=false; $("#eRateHint",p).textContent="No rate saved yet"; } };
     const upd=()=>{
       const mode=val("#eTreat")[0]||"split", treat=mode==="treat", each=mode==="each";
       $("#eSplitLab",p).textContent=treat?"Who it's for":"Split between"; $("#ePaidWrap",p).hidden=each;
@@ -2276,18 +2281,19 @@ function expenseSheet(id,focusBank){
       const cur=val("#eCur")[0]||"JPY"; $("#eFx",p).hidden=cur==="MYR"; $("#eAmtLab",p).textContent=cur==="MYR"?"Amount (RM)":"Amount ("+CST()+")";
       const payer=pname($("#ePaid",p).value);
       if(cur==="MYR"){ const a=num($("#eYen",p).value), sp=val("#eSplit").length||1; $("#ePrev",p).innerHTML=a?`${rm(a)} charged in ringgit, no conversion<br><span class="muted">${treat?`${esc(payer)}'s treat: all of it counts as ${esc(payer)}'s spending, nobody owes anything`:each?`${rm(a/sp)} each, everyone paid their own part, nobody owes anything`:`${rm(a/sp)} each for ${sp} ${sp>1?"people":"person"}${backTxt}`}</span>`:`<span class="muted">Enter the ringgit amount, e.g. a hotel or ticket you booked online</span>`; return; }
+      bankRate();
       const y=num($("#eYen",p).value), r=num($("#eRate",p).value), b=num($("#eBank",p).value), card=val("#eMeth")[0]==="card";
       $("#eBankWrap",p).hidden=!card;
       const ev=r?y*r/100:null; const sp=val("#eSplit").length||1;
       $("#ePrev",p).innerHTML= y? `${yen(y)} ${ev!=null?`≈ <strong>${rm(ev)}</strong> at the day's rate`:"(no rate yet)"}${card&&b&&ev?` · bank ${rm(b)} <span class="${b>ev?"neg":"pos"}">(${b>ev?"+":""}${((b-ev)/ev*100).toFixed(1)}%)</span>`:""}<br><span class="muted">${treat?`${esc(payer)}'s treat: all of it counts as ${esc(payer)}'s spending, nobody owes anything`:each?`${rm((card&&b?b:(ev||0))/sp)} each, everyone paid their own part, nobody owes anything`:`${rm((card&&b?b:(ev||0))/sp)} each for ${sp} ${sp>1?"people":"person"}${backTxt}`}</span>`:`<span class="muted">Enter the ${CN()} amount to see the ringgit.</span>`;
     };
     const syncRate=()=>{ const d=$("#eDate",p).value; const rr=rateFor(d); const h=$("#eRateHint",p);
-      if(!rateTouched&&rr) $("#eRate",p).value=rr.rate100;
+      if(!rateTouched&&rr){ $("#eRate",p).value=rr.rate100; rateFromBank=false; }
       h.textContent=rr?(rr.exact?"Saved rate for this day":"Using "+fmtDate(rr.date)+" rate"):"No rate saved yet"; upd(); };
     pick("#eCat"); pick("#eMeth"); pick("#eSplit",true); pick("#eCur"); pick("#eTreat"); pick("#eSettled",true);
     ["#eYen","#eBank"].forEach(s=>$(s,p).addEventListener("input",upd));
     $("#ePaid",p).addEventListener("change",upd);
-    $("#eRate",p).addEventListener("input",()=>{rateTouched=true;upd()});
+    $("#eRate",p).addEventListener("input",()=>{rateTouched=true;rateFromBank=false;upd()});
     $("#eDate",p).addEventListener("change",syncRate);
     syncRate();
     if(focusBank) setTimeout(()=>{const b=$("#eBank",p); if(b){b.scrollIntoView({block:"center"}); b.focus({preventScroll:true});}},120);
@@ -2299,7 +2305,7 @@ function expenseSheet(id,focusBank){
       const doc=cur==="MYR"?{...base,cur:"MYR",rm:Math.round(y*100)/100,yen:null,rate100:null,bank:null}:{...base,cur:T.cur,yen:T.dec?Math.round(y*100)/100:Math.round(y),rate100:r||null,bank:method==="card"?(num($("#eBank",p).value)||null):null};
       const ok=await write(async()=>{
         if(id) await S.db.doc("expenses/"+id).set(doc); else await S.db.collection("expenses").add(doc);
-        if(cur!=="MYR"&&r&&!S.rates[date]) await S.db.doc("rates/"+date).set({rate100:r,source:"Entered with spending",setAt:Date.now()});
+        if(cur!=="MYR"&&r&&!rateFromBank&&!S.rates[date]) await S.db.doc("rates/"+date).set({rate100:r,source:"Entered with spending",setAt:Date.now()});
       },id?"Saved":"Added",[id?"Edited spending":"Added spending",(doc.title||doc.cat)+" · "+amtLabel(doc)]);
       if(ok) closeSheet();
     };
