@@ -282,6 +282,14 @@ ol.steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;f
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom,0px));z-index:60;background:var(--fg);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:13.5px;font-weight:600;max-width:calc(100% - 32px)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .brand.tsw{all:unset;cursor:pointer;display:block;min-width:0}.brand.tsw:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:8px}.tswc{font-size:.6em;margin-left:6px;opacity:.55;vertical-align:middle}
+.zoomv{position:fixed;inset:0;z-index:1000;background:#000}
+.zoomv .zsc{position:absolute;inset:0;overflow:auto;display:flex;align-items:center;justify-content:center;-webkit-overflow-scrolling:touch}
+.zoomv img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in;display:block}
+.zoomv.z .zsc{display:block}
+.zoomv.z img{max-width:none;max-height:none;cursor:zoom-out}
+.zoomv .zx{position:absolute;top:calc(env(safe-area-inset-top) + 12px);right:12px;width:44px;height:44px;border-radius:50%;border:0;background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.35);color:#fff;font-size:20px;cursor:pointer}
+.zoomv .zh{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 14px);left:50%;transform:translateX(-50%);padding:5px 12px;border-radius:99px;background:rgba(0,0,0,.6);color:#fff;font-size:13px;pointer-events:none;white-space:nowrap}
+img[data-zoom]{cursor:zoom-in}
 </style>
 </head>
 <body>
@@ -2067,6 +2075,22 @@ async function fileURL(id){
   const f=sn.data(); const blob=await (await fetch(f.data)).blob(); const url=URL.createObjectURL(blob);
   S.fileCache[id]={url,type:f.type}; return S.fileCache[id];
 }
+// Full-screen picture: tap to zoom in where you tapped (then scroll around), tap again to fit, ✕ or Esc to close
+function zoomView(src,alt){
+  const old=$(".zoomv"); if(old) old.remove();
+  const o=document.createElement("div"); o.className="zoomv"; o.setAttribute("role","dialog"); o.setAttribute("aria-modal","true"); o.setAttribute("aria-label",alt||"Picture");
+  o.innerHTML=`<div class="zsc"><img src="${esc(src)}" alt="${esc(alt||"")}"></div><button type="button" class="zx" aria-label="Close">✕</button><div class="zh">Tap to zoom</div>`;
+  document.body.appendChild(o);
+  const sc=$(".zsc",o), im=$("img",o), hint=$(".zh",o);
+  im.addEventListener("click",e=>{ e.stopPropagation();
+    if(!o.classList.contains("z")){ const r=im.getBoundingClientRect(), fx=(e.clientX-r.left)/r.width, fy=(e.clientY-r.top)/r.height, w=Math.max(r.width*2.5,sc.clientWidth);
+      o.classList.add("z"); im.style.width=w+"px"; hint.textContent="Tap to fit";
+      requestAnimationFrame(()=>{ sc.scrollLeft=fx*im.offsetWidth-sc.clientWidth/2; sc.scrollTop=fy*im.offsetHeight-sc.clientHeight/2; }); }
+    else { o.classList.remove("z"); im.style.width=""; hint.textContent="Tap to zoom"; } });
+  sc.addEventListener("click",e=>{ if(e.target===sc&&!o.classList.contains("z")) o.remove(); });
+  $(".zx",o).onclick=e=>{ e.stopPropagation(); o.remove(); };
+  $(".zx",o).focus();
+}
 function walletView(id){
   const w=S.wallet.find(x=>x.id===id); if(!w) return;
   const mine=w.by&&w.by===S.myId;
@@ -2081,7 +2105,7 @@ function walletView(id){
       if(await write(async()=>{ const b=writeBatch(fs); b.update(doc(fs,TP+"wallet/"+id),{vis,title,day}); b.update(doc(fs,TP+"files/"+w.assetId),{vis}); await b.commit(); },"Saved",["Edited ticket",title+(day?" · "+fmtDate(day):"")+" · "+(vis.includes("all")?"everyone":vis.map(pname).join(", "))])) closeSheet(); };
     fileURL(w.assetId).then(f=>{ const b=$("#wBody",p); if(!b) return;
       if(!f){ b.textContent="This file is missing. Upload it again."; return; }
-      b.innerHTML=f.type.startsWith("image")?`<img src="${f.url}" alt="${esc(w.title)}" style="width:100%;border-radius:10px;border:1px solid var(--line);background:#fff">`:`<a class="btn" href="${f.url}" target="_blank" rel="noopener">Open PDF ↗</a>`;
+      b.innerHTML=f.type.startsWith("image")?`<img src="${f.url}" data-zoom alt="${esc(w.title)}" style="width:100%;border-radius:10px;border:1px solid var(--line);background:#fff"><div class="hint">Tap the picture to see it full screen.</div>`:`<a class="btn" href="${f.url}" target="_blank" rel="noopener">Open PDF ↗</a>`;
     }).catch(()=>{ const b=$("#wBody",p); if(b) b.textContent="Couldn't load it. Check your connection."; });
     const rp=$("#wRep",p); if(rp) rp.onchange=async()=>{ const f=rp.files[0]; if(!f) return; rp.disabled=true; const body=$("#wBody",p); if(body) body.textContent="Uploading…";
       try{ const c=await compressFile(f), vis=w.vis&&w.vis.length?w.vis:["all"];
@@ -2114,7 +2138,7 @@ async function photoSheet(fileId,title,thumb){
   const ids=Array.isArray(fileId)?fileId:String(fileId).split(",").filter(Boolean);
   if(ids.length>1) return albumSheet(ids,title,thumb);
   openSheet(title||"Photo",`<div id="phBody" style="text-align:center">${thumb?`<img src="${esc(thumb)}" alt="" style="max-width:100%;border-radius:12px;filter:blur(2px)">`:`<div class="muted small">Loading…</div>`}</div>`,async p=>{
-    try{ const f=await fileURL(fileId); $("#phBody",p).innerHTML=f?`<img src="${f.url}" alt="${esc(title||"")}" style="max-width:100%;border-radius:12px">`:(thumb?`<img src="${esc(thumb)}" alt="" style="max-width:100%;border-radius:12px"><div class="muted small" style="margin-top:6px">Only the small version is saved. Re-add the photo in Edit stop for the full size.</div>`:`<div class="muted small">Photo not found.</div>`); }catch(e){ $("#phBody",p).innerHTML=`<div class="muted small">Couldn't load the photo (${esc(e.code||e.message||"error")}).</div>`; } });
+    try{ const f=await fileURL(fileId); $("#phBody",p).innerHTML=f?`<img src="${f.url}" data-zoom alt="${esc(title||"")}" style="max-width:100%;border-radius:12px">`:(thumb?`<img src="${esc(thumb)}" alt="" style="max-width:100%;border-radius:12px"><div class="muted small" style="margin-top:6px">Only the small version is saved. Re-add the photo in Edit stop for the full size.</div>`:`<div class="muted small">Photo not found.</div>`); }catch(e){ $("#phBody",p).innerHTML=`<div class="muted small">Couldn't load the photo (${esc(e.code||e.message||"error")}).</div>`; } });
 }
 function albumSheet(ids,title,thumb){
   openSheet(title||"Photos",`<div class="gal" id="gal">${ids.map((id,i)=>`<div data-i="${i}">${i===0&&thumb?`<img src="${esc(thumb)}" alt="" style="filter:blur(2px)">`:`<span class="muted small">Loading…</span>`}</div>`).join("")}</div>
@@ -2122,7 +2146,7 @@ function albumSheet(ids,title,thumb){
     const gal=$("#gal",p), dots=[...$("#galDots",p).children];
     gal.addEventListener("scroll",()=>{ const i=Math.round(gal.scrollLeft/Math.max(1,gal.clientWidth)); dots.forEach((d,k)=>d.classList.toggle("on",k===i)); },{passive:true});
     ids.forEach(async(id,i)=>{ const box=gal.children[i];
-      try{ const f=await fileURL(id); box.innerHTML=f?`<img src="${f.url}" alt="${esc((title||"")+" "+(i+1))}">`:(i===0&&thumb?`<img src="${esc(thumb)}" alt="">`:`<span class="muted small">Photo not found.</span>`); }
+      try{ const f=await fileURL(id); box.innerHTML=f?`<img src="${f.url}" data-zoom alt="${esc((title||"")+" "+(i+1))}">`:(i===0&&thumb?`<img src="${esc(thumb)}" alt="">`:`<span class="muted small">Photo not found.</span>`); }
       catch(e){ box.innerHTML=`<span class="muted small">Couldn't load (${esc(e.code||e.message||"error")}).</span>`; } });
   });
 }
@@ -2404,7 +2428,8 @@ function personSheet(id){
 /* ---------- events ---------- */
 document.addEventListener("click",async ev=>{
   const t=ev.target;
-  if(t.closest("[data-stop]")) return;
+  if(t.closest("[data-stop]")||t.closest(".zoomv")) return;
+  const zi=t.closest("img[data-zoom]"); if(zi){ zoomView(zi.src,zi.alt); return; }
   if(t.closest("[data-trips]")){ if(S.authUser) tripsSheet(); return; }
   if(t.closest("#roleChip")){ if(S.member){S.tab="trip";ls.set("tab","trip");render();window.scrollTo(0,0);} return; }
   const tab=t.closest("nav.tabs button"); if(tab){S.tab=tab.dataset.tab;ls.set("tab",S.tab);render();window.scrollTo(0,0);return}
@@ -2429,7 +2454,7 @@ document.addEventListener("click",async ev=>{
   const pm=t.closest("[data-planmine]"); if(pm){ S.planMine=pm.dataset.planmine==="1"; ls.set("planMine",S.planMine?"1":"0"); render(); return; }
   const fk=t.closest("[data-fcskip]"); if(fk){ const me=myPerson(); if(me){ const F=fcGet(me.id), id=fk.dataset.fcskip, k=new Set(F.skipShop||[]); k.has(id)?k.delete(id):k.add(id); F.skipShop=[...k]; fcSet(me.id,F); render(); } return; }
   const fd=t.closest("[data-fcdel]"); if(fd){ const me=myPerson(); if(me){ const F=fcGet(me.id); F.lines=(F.lines||[]).filter((_,i)=>i!==+fd.dataset.fcdel); fcSet(me.id,F); render(); } return; }
-  const rqp=t.closest("[data-reqphoto]"); if(rqp){ const r=(S.requests||[]).find(x=>x.id===rqp.dataset.reqphoto); if(r) openSheet(r.item,`<div data-nofocus style="text-align:center"><img src="${esc(r.photo)}" alt="${esc(r.item)}" style="max-width:100%;border-radius:12px"><div class="small muted" style="margin-top:6px">For ${esc(r.who||"someone")}${r.price?" · "+esc(r.price):""}</div></div>`); return; }
+  const rqp=t.closest("[data-reqphoto]"); if(rqp){ const r=(S.requests||[]).find(x=>x.id===rqp.dataset.reqphoto); if(r) openSheet(r.item,`<div data-nofocus style="text-align:center"><img src="${esc(r.photo)}" data-zoom alt="${esc(r.item)}" style="max-width:100%;border-radius:12px"><div class="small muted" style="margin-top:6px">For ${esc(r.who||"someone")}${r.price?" · "+esc(r.price):""}</div></div>`); return; }
   const rqd=t.closest("[data-reqdel]"); if(rqd&&!t.closest("#rqList")){ const r=(S.requests||[]).find(x=>x.id===rqd.dataset.reqdel)||{}; write(()=>deleteDoc(doc(fs,TP+"requests/"+rqd.dataset.reqdel)),"Deleted",["Deleted a request",r.item||""]); return; }
   const ph=t.closest("[data-photo]"); if(ph){ const x=S.shopping.find(y=>y.photo===ph.dataset.photo); if(ph.dataset.photo) photoSheet(ph.dataset.photo,ph.dataset.ptitle,x&&x.thumb); return; }
   const svb=t.closest("[data-spendview]"); if(svb){S.spendView=svb.dataset.spendview;ls.set("spendView",S.spendView);render();return}
@@ -2535,6 +2560,7 @@ document.addEventListener("pointerdown",ev=>{
   g.addEventListener("pointermove",move); g.addEventListener("pointerup",end); g.addEventListener("pointercancel",end);
 });
 document.addEventListener("keydown",ev=>{
+  if(ev.key==="Escape"&&$(".zoomv")){ $(".zoomv").remove(); return; }
   if(ev.key==="Escape"&&$("#sheet")) closeSheet();
   if((ev.key==="Enter"||ev.key===" ")&&ev.target.matches("[data-trips]")&&S.authUser){ev.preventDefault();tripsSheet();}
   if((ev.key==="Enter"||ev.key===" ")&&ev.target.matches("[data-item]")){ev.preventDefault();itemSheet(S.dayId,+ev.target.dataset.item)}
